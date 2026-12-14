@@ -1,16 +1,13 @@
 <!--
 Sync Impact Report (for review only; remove before committing)
-Version change: unversioned template -> 1.0.0
-Principles (placeholders replaced):
-  I. Preserve Work
-  II. Honest Evidence
-  III. Human Authority
-  IV. Proportional Simplicity
-  V. Explicit Contracts
-Added sections: Scope and Constraints; Development Workflow
+Version change: 1.0.0 -> 1.1.0 (MINOR: adds a documentation requirement)
+Modified principles: none
+Modified sections: Development Workflow
+  Adds docs/agentic-workflow.md as the design overview and roadmap, and requires updating it
+  when a component's role changes or a roadmap feature starts or completes.
+Added sections: none
 Removed sections: none
-Templates: plan-template.md reads this file at runtime for its Constitution Check and
-  Complexity Tracking; no template changes are required.
+Templates: no changes required; plan-template.md reads this file at runtime.
 Deferred items: none
 -->
 
@@ -118,6 +115,8 @@ A case that cannot run on the current machine is reported as skipped, never as p
 
 Tool READMEs and skills describe current behavior and MUST be updated in the same change that alters it.
 Specs and plans describe intended work.
+`docs/agentic-workflow.md` explains how the components fit together and what is planned.
+A change that alters a component's role, starts a roadmap feature, or completes one MUST update it in the same change.
 When documentation and code disagree, inspect the code and correct the stale document.
 Documentation follows `instructions/VOICE.md`.
 
@@ -135,4 +134,4 @@ Versions follow semantic versioning.
 MAJOR removes or redefines a principle, MINOR adds a principle or materially expands guidance, and PATCH clarifies wording.
 Each amendment updates the version and the last amended date.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-14 | **Last Amended**: 2026-12-14
+**Version**: 1.1.0 | **Ratified**: 2026-12-14 | **Last Amended**: 2026-12-14

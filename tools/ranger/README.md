@@ -4,7 +4,8 @@
 
 `ranger` inventories the Git worktrees of explicitly registered clones and allocates fresh, bounded worktrees for local tasks.
 Leases are durable, and release preserves the candidate rather than preparing it for reuse.
-This is a Windows/local-disk first implementation of increments A and B in `specs\agentic-workflow-tools.md`.
+This is a Windows/local-disk first implementation of Ranger's inventory and managed allocation.
+See the [agentic workflow roadmap](../../docs/agentic-workflow.md) for what is planned next.
 Non-Windows execution is explicitly unsupported; there is no untested alternate path-resolution implementation.
 It is not a worker runner or a sandbox.
 

@@ -12,9 +12,12 @@ A personal collection of tools, agents, skills, and instructions to support agen
 
 A *memento*, the record Clerk keeps for each job, and a bounded unattended *night shift* mode for Chief are planned but not implemented.
 Today Clerk saves that record as a checkpoint.
+See [the agentic workflow design and roadmap](docs/agentic-workflow.md) for how the components fit together and what comes next.
 
 ## Structure
 
+- **`AGENTS.md`**: Instructions for agents working on this repository.
+- **`.specify/`**: Spec Kit configuration, templates, and the project [constitution](.specify/memory/constitution.md).
 - **`agents/`**: Custom agents with specialized roles and responsibilities.
   Profiles are consolidated in `agents/*.agent.md`; both runtimes link to this same collection.
 - **`instructions/`**: Reusable instructions, guidelines, and conventions for AI agents.
@@ -24,6 +27,8 @@ Today Clerk saves that record as a checkpoint.
 - **`skills/`**: Reusable capabilities and workflows that agents can invoke.
   Each skill directory includes its `SKILL.md` and any helper scripts.
 - **`scripts/`**: Local agent-profile setup through `Install-AgentKit.ps1`.
+- **`docs/`**: Design overview and roadmap for the workflow components.
+- **`specs/`**: Spec Kit feature folders with each feature's spec, plan, and tasks.
 - **`templates/`**: Starter repository instructions, including `AGENTS.md`.
 - **`tests/`**: PowerShell installer and Clerk regression tests, and .NET Ranger tests.
 - **`tools/`**: Specify helpers, the `ranger` CLI, and the `clerk` checkpoint and local-verification helpers, separate from profile installation.
@@ -248,8 +253,8 @@ Runtime discovery in Copilot or Claude remains a separate attended check; filesy
 
 ## Acknowledgements
 
-Chief, Ranger, and Clerk were inspired by Kun Chen's [Firstmate](https://github.com/kunchenguid/firstmate), [Treehouse](https://github.com/kunchenguid/treehouse),
-and [stow](https://github.com/kunchenguid/firstmate/blob/main/skills/stow/SKILL.md).
+Chief, Ranger, and Clerk were inspired by Kun Chen's [Firstmate](https://github.com/kunchenguid/firstmate),
+[Treehouse](https://github.com/kunchenguid/treehouse), and [stow](https://github.com/kunchenguid/firstmate/blob/main/skills/stow/SKILL.md).
 The planned night-shift mode was inspired by his [gnhf](https://github.com/kunchenguid/gnhf).
 AgentKit is not affiliated with those projects and does not install them.
 
