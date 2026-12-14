@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
-namespace AgentKit.Workspaces;
+namespace AgentKit.Ranger;
 
 /// <summary>
 /// Persists the registration index and per-clone catalogs outside worker checkouts.
@@ -14,7 +14,7 @@ namespace AgentKit.Workspaces;
 /// </summary>
 internal sealed class StateStore
 {
-    internal const string MarkerName = ".agentkit-workspaces.json";
+    internal const string MarkerName = ".agentkit-ranger.json";
 
     internal StateStore(string root)
     {

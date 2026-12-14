@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace AgentKit.Workspaces;
+namespace AgentKit.Ranger;
 
 /// <summary>Shared serialization settings for the versioned catalog and command responses.</summary>
 internal static class JsonContract

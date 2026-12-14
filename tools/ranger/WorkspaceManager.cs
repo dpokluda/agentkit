@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace AgentKit.Workspaces;
+namespace AgentKit.Ranger;
 
 /// <summary>
 /// Registers trusted clones, observes their worktrees, and manages fresh-slot acquisition and retained release.
@@ -331,7 +331,7 @@ internal sealed class WorkspaceManager(StateStore store, Git git)
         var inventory = await ReadInventoryAsync(registry, null, cancellationToken);
         if (inventory.Workspaces.Any(workspace => workspace.WorkspaceId == workspaceId))
         {
-            throw new WorkspaceException("external_owner", "This worktree is report-only and is not owned by workspaces.", 3);
+            throw new WorkspaceException("external_owner", "This worktree is report-only and is not owned by ranger.", 3);
         }
 
         throw new WorkspaceException("workspace_not_found", "No registered workspace has that ID.", 2);

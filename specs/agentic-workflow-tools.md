@@ -4,13 +4,18 @@ Implementation input specification
 
 Date: 22 October 2026
 
-Status: Design input for a new implementation session. The tools described here have not been implemented.
+Status: Umbrella design input. Workspace inventory and managed allocation (increments A and B) are implemented as Ranger, and Clerk's checkpoint and local-verification helpers exist.
+Cleanup, worker execution, Memento, and Night Shift are not implemented. For current behavior, read the tool READMEs rather than this document.
+
+Component names: **Chief** coordinates the work, **Ranger** maintains the workspaces, and **Clerk** maintains the records.
+A **memento** is the record Clerk preserves for a job; a checkpoint is the moment Clerk saves or updates it.
+**Night Shift** is a planned bounded, unattended mode of Chief, not a separate tool.
 
 ## 1. Purpose and decision status
 
 Build a small set of local tools that make agent-assisted development easier to delegate, inspect, resume, and clean up.
 Keep GitHub Spec Kit as the source of feature intent and tasks, and keep the developer responsible for acceptance and publication.
-The tools should help firstmate coordinate useful work without relying on one long conversation or repeated reminders.
+The tools should help Chief coordinate useful work without relying on one long conversation or repeated reminders.
 
 This is an umbrella specification, not a request to implement every capability in one change.
 It records the agreed goals and boundaries, the most developed interface proposal, and the decisions that still need an implementation plan.
@@ -48,8 +53,8 @@ AgentKit already contains the following authoring sources:
 | `instructions\GLOBAL.md` | Working relationship, scope, and authorization | Written guidance is not a permission-enforcement mechanism. |
 | `instructions\OPINIONS.md` | Engineering preferences, including simple PowerShell scripts | Prefer the smallest correct solution, not an arbitrary line count or absence of safeguards. |
 | `instructions\VOICE.md` | Writing style | Technical documentation should stay direct and readable. |
-| `agents\firstmate.agent.md` | Coordinator profile | Currently relies on host-native session tools and model-followed instructions. |
-| `skills\session-checkpoint\SKILL.md` | Procedure for saving a current handoff note | No coded persistence trigger, universal destination, or checkpoint inventory exists. |
+| `agents\chief.agent.md` | Coordinator profile (Chief) | Currently relies on host-native session tools and model-followed instructions. |
+| `skills\clerk\SKILL.md` | Procedure for saving a current handoff note | No coded persistence trigger, universal destination, or checkpoint inventory exists. |
 | `skills\instruction-review\SKILL.md` | Evidence-backed proposals for instruction improvements | No continuous transcript-mining service or automatic policy editing exists. |
 | Public/private installation scripts | Expose selected authoring content through local profile links | Installation is separate from job execution and must not be redesigned as part of these tools. |
 
@@ -57,8 +62,9 @@ The public repository contains reusable definitions and code.
 Private agents and work-specific material remain in a separate private repository.
 Runtime state, transcripts, checkpoints, credentials, and job evidence do not belong in the public repository's `memory` directory.
 
-There is no workspace CLI or worker runner in the existing codebase.
-Do not infer executable capabilities from the firstmate profile.
+Ranger (`tools\ranger`) now implements workspace inventory and managed allocation, and Clerk's helpers (`tools\clerk`) implement checkpoint persistence and local verification.
+There is no worker runner in the existing codebase.
+Do not infer executable capabilities from the Chief profile.
 The repository was not initialized with Spec Kit when this document was prepared; inspect the current checkout rather than assume scaffolding exists.
 
 ## 4. Toolset and build boundaries
@@ -67,7 +73,7 @@ These are five capabilities, not a requirement for five executables.
 
 | Capability | What to build | Interface and technology status |
 | --- | --- | --- |
-| Workspace management | Inventory, tool-owned pooling, leases, retention, and guarded cleanup | Most developed proposal: `workspaces` CLI, C#/.NET 10, System.CommandLine, installed Git. |
+| Workspace management | Inventory, tool-owned pooling, leases, retention, and guarded cleanup | Ranger: `ranger` CLI, C#/.NET 10, System.CommandLine, installed Git. Cleanup is not implemented. |
 | Worker execution | Launch and observe one approved coding-agent job in its allocated checkout | Separate runner; exact executable name and CLI are open. Reuse C# where useful rather than introduce another stack without a reason. |
 | Checkpoint support | Persist current handoffs and report coverage/freshness | Extend the current skill and job records. A separate service is not required. |
 | Instruction improvement | Capture evidence and propose scoped, reviewed changes | Extend `instruction-review` and the handoff workflow first. A transcript collector or new executable needs a demonstrated requirement. |
@@ -86,7 +92,7 @@ Do not turn small scripts into frameworks to imitate the C# component.
 ### 5.1. Authority and ownership
 
 An existing spec is not permission to implement it.
-Firstmate may select only explicitly eligible tasks or a task allowlist supplied for the job.
+Chief may select only explicitly eligible tasks or a task allowlist supplied for the job.
 The job must identify required behavior, non-goals, allowed implementation decisions, validation, and stopping conditions.
 Unresolved product, security, or shared-environment decisions remain with the developer.
 
@@ -137,28 +143,27 @@ Redaction is not a guarantee that arbitrary transcripts are safe to publish.
 
 ### 6.1. Public interface proposal
 
-Working executable name: `workspaces`.
-The package name is not settled.
-The following commands are the proposed public contract, not commands available today.
+Executable name: `ranger`; package `AgentKit.Ranger`.
+All commands below except `cleanup` are implemented; see `tools\ranger\README.md` for the current contract.
 Paths and task identifiers are neutral examples.
 
 ```text
-workspaces repo add example --path "C:\src\example" --pool-root "C:\agent-worktrees\example" --max-slots 3
+ranger repo add example --path "C:\src\example" --pool-root "C:\agent-worktrees\example" --max-slots 3
 
-workspaces list --repo example --json
-workspaces inspect <workspace-id> --json
+ranger list --repo example --json
+ranger inspect <workspace-id> --json
 
-workspaces acquire --repo example --base origin/main --branch firstmate/task-017
-                   --task T017 --owner <owner-id> --request-id <request-id> --json
+ranger acquire --repo example --base origin/main --branch chief/task-017
+               --task T017 --owner <owner-id> --request-id <request-id> --json
 
-workspaces release <workspace-id> --lease <lease-id>
-                   --outcome candidate-ready --checkpoint "<checkpoint-path>" --json
+ranger release <workspace-id> --lease <lease-id>
+               --outcome candidate-ready --checkpoint "<checkpoint-path>" --json
 
-workspaces cleanup plan --repo example --action recycle --target origin/main --json
-workspaces cleanup plan --repo example --action remove --target origin/main --json
-workspaces cleanup apply <plan-id> --yes --json
+ranger cleanup plan --repo example --action recycle --target origin/main --json
+ranger cleanup plan --repo example --action remove --target origin/main --json
+ranger cleanup apply <plan-id> --yes --json
 
-workspaces doctor --repo example --json
+ranger doctor --repo example --json
 ```
 
 Wrapped commands above are presented for readability, not as shell-specific continuation syntax.
@@ -342,7 +347,7 @@ Keep the relevant domain logic testable without building a framework or splittin
 Use an existing repository test convention if one has been added; otherwise propose a normal .NET test project before scaffolding.
 Do not choose a Git library, plugin model, or database just because it might be useful later.
 
-## 7. Firstmate worker runner
+## 7. Chief worker runner
 
 ### 7.1. Scope and host boundary
 
@@ -350,12 +355,12 @@ Build an execution path that launches one approved job in its allocated checkout
 The initial proposed worker is an installed, approved coding-agent CLI such as Copilot CLI.
 Do not assume its flags, permissions, headless behavior, or session-resume protocol; verify the supported version during implementation.
 
-Firstmate can remain in the app's main-checkout coordinator session.
+Chief can remain in the app's main-checkout coordinator session.
 The external runner starts the worker with the leased checkout as its fixed working directory.
 The app's native child-session creation does not automatically allocate from this tool's pool, and external CLI workers do not automatically appear as app-native children.
 Visibility must be explicit.
 
-The current firstmate profile must eventually be updated to select this backend when it exists.
+The current Chief profile must eventually be updated to select this backend when it exists.
 Until then it remains a profile using available native session tools, not evidence that an external runner works.
 Never create a second external worker merely because native session status is unavailable.
 
@@ -434,7 +439,7 @@ Tool support should verify persistence and report current coverage by job/workst
 A current checkpoint may be updated repeatedly; save count and coverage are not interchangeable.
 No numbered snapshot archive is required by this specification.
 
-The runner/firstmate should request capture at a meaningful slice boundary, consequential decision, blocker, and handoff.
+The runner or Chief should request capture at a meaningful slice boundary, consequential decision, blocker, and handoff.
 A model-followed instruction to do so is not a coded guarantee.
 Only claim automatic event triggering after an actual supported lifecycle integration has been implemented and exercised.
 Partial capture must remain visible in the handoff.
@@ -491,11 +496,11 @@ Local checks do not establish deployment behavior or correctness in every cloud 
 
 ## 11. Companion skill integration
 
-A proposed `worktree-management` skill should teach the CLI contract without duplicating its lifecycle algorithms in Markdown.
+The `ranger` skill should teach the CLI contract without duplicating its lifecycle algorithms in Markdown.
 It should inspect before allocating, reuse a known job's identity, acquire once, announce the returned path/lease, and record the mapping.
 It should release into retained state after a verified handoff, never silently recycle the candidate.
 
-Firstmate should clearly distinguish native app workers from externally launched workers.
+Chief should clearly distinguish native app workers from externally launched workers.
 Choose the supported execution path explicitly or through a preapproved job default.
 Do not promise visibility in the app for external workers.
 Use the owning system for cleanup.
@@ -508,6 +513,7 @@ Installing a skill does not install the executable, supply credentials, or enabl
 
 Each increment should produce a small reviewable change and maintain the previous behavior.
 Do not scaffold all future tools before demonstrating the first useful path.
+Increments A and B are implemented in Ranger; C, D, and E remain.
 
 | Increment | Deliverable | Acceptance evidence |
 | --- | --- | --- |
@@ -551,7 +557,7 @@ Resolve these in the implementation plan, not by presenting the proposal as alre
 
 | Decision | Proposed baseline or constraint |
 | --- | --- |
-| Product/package names and source layout | `workspaces` is the workspace CLI working name; no runner name is settled. Keep tools under AgentKit's existing `tools` convention where appropriate. |
+| Product/package names and source layout | Settled: Chief (`agents\chief.agent.md`), Ranger (`tools\ranger`, package `AgentKit.Ranger`), and Clerk (`tools\clerk`); Memento names the preserved record. No runner name is settled. |
 | Local state location and distribution | User-local state outside source checkouts; versioned JSON/OS lock initially; .NET tool package for the workspace CLI. |
 | Cross-platform support | Windows/local disk first; other platforms need their own validation. |
 | App metadata bridge | Use supported host tools when available; standalone output must tolerate unknown session metadata. No private database editing. |
@@ -567,21 +573,21 @@ Ask a focused question only when an unresolved choice materially changes the sel
 
 ## 15. Starting a new implementation session
 
-Read this document, the repository README, `instructions\GLOBAL.md`, `instructions\OPINIONS.md`, `instructions\VOICE.md`, and the three existing firstmate/checkpoint/review definitions.
+Read this document, the repository README, `instructions\GLOBAL.md`, `instructions\OPINIONS.md`, `instructions\VOICE.md`, and the existing Chief, Ranger, Clerk, and instruction-review definitions.
 Inspect current repository state and preserve unrelated user changes.
 The developer currently prefers work in the existing primary branch; this document does not authorize creating a new development worktree, switching branches, commits, or pushes.
 Future worker isolation and fixture creation are separate operations requiring the appropriate task authority.
 
-Start by planning increment A, the read-only workspace inventory, unless the developer selects another increment.
+Increments A and B are already implemented; plan only the increment the developer selects.
 If adopting Spec Kit for this repository, use this umbrella brief to produce feature-scoped specifications/plans/tasks rather than implement the whole document as one feature.
 Keep the selected scope, unknowns, acceptance checks, and permission requirements visible.
 
 Example session request:
 
 > Read `specs\agentic-workflow-tools.md` and the existing AgentKit instructions.
-> Plan increment A only: workspace registration, inventory, and inspection.
+> Plan increment C only: Ranger cleanup planning and application.
 > Identify any blocking decisions, then propose the smallest implementation and its acceptance checks before coding.
-> Do not implement pooling, cleanup mutations, worker execution, or changes to the installed environment yet.
+> Do not implement worker execution or changes to the installed environment yet.
 
 The artifact remains an input specification.
 No tool, third-party package, live profile, job, or external integration was installed or executed by authoring it.
@@ -593,8 +599,9 @@ Related repository files:
 - [Global instructions](../instructions/GLOBAL.md)
 - [Engineering opinions](../instructions/OPINIONS.md)
 - [Writing voice](../instructions/VOICE.md)
-- [Firstmate profile](../agents/firstmate.agent.md)
-- [Checkpoint skill](../skills/session-checkpoint/SKILL.md)
+- [Chief profile](../agents/chief.agent.md)
+- [Clerk skill](../skills/clerk/SKILL.md)
+- [Ranger skill](../skills/ranger/SKILL.md)
 - [Instruction-review skill](../skills/instruction-review/SKILL.md)
 
 Public background and prior art:

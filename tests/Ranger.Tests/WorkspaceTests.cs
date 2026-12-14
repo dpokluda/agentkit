@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
-using AgentKit.Workspaces;
+using AgentKit.Ranger;
 using Xunit;
 
-namespace Workspaces.Tests;
+namespace Ranger.Tests;
 
 public sealed class WorkspaceTests
 {
@@ -146,7 +146,7 @@ internal sealed class GitFixture : IDisposable
 
     internal static async Task<GitFixture> CreateAsync()
     {
-        var fixture = new GitFixture(Paths.Canonical(Path.Combine(Path.GetTempPath(), $"agentkit-workspaces-{Guid.NewGuid():N}")));
+        var fixture = new GitFixture(Paths.Canonical(Path.Combine(Path.GetTempPath(), $"agentkit-ranger-{Guid.NewGuid():N}")));
         Directory.CreateDirectory(fixture.Repository);
         await fixture.GitAsync("init", "--initial-branch=main");
         await fixture.GitAsync("config", "user.name", "Workspace Test");

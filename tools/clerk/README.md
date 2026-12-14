@@ -1,5 +1,8 @@
-# Manual checkpoint and verification helpers
+# Clerk
 
+**Maintains the records.**
+
+Clerk saves the current handoff note for a job, checks whether it still matches the code, and records the result of approved local checks.
 These PowerShell 7 helpers persist one current authored note and run one explicitly approved local check.
 They do not discover tasks, launch workers, trigger checkpoints, install anything, or authorize publication.
 Use them only with a trusted checkout and the job's approved paths, command and side effects.
@@ -13,16 +16,16 @@ Do not put runtime notes, private identifiers or command evidence in this public
 
 ```powershell
 $note = Get-Content -LiteralPath $authoredNotePath -Raw
-$saved = & .\tools\handoff\Save-Checkpoint.ps1 `
+$saved = & .\tools\clerk\Save-Checkpoint.ps1 `
     -Path 'C:\private-job\current.json' -Owner 'job-017/session-a' `
     -Worktree 'C:\agent-worktrees\example' -Note $note
 
-$status = & .\tools\handoff\Get-CheckpointStatus.ps1 `
+$status = & .\tools\clerk\Get-CheckpointStatus.ps1 `
     -Path $saved.path -Owner 'job-017/session-a' -Worktree 'C:\agent-worktrees\example'
 $status.note
 
 # After reading the existing note, deliberately update this exact version.
-$updated = & .\tools\handoff\Save-Checkpoint.ps1 `
+$updated = & .\tools\clerk\Save-Checkpoint.ps1 `
     -Path $saved.path -Owner 'job-017/session-a' -Worktree 'C:\agent-worktrees\example' `
     -Note $revisedAuthoredNote -ExpectedSha256 $status.sha256
 ```
@@ -30,7 +33,7 @@ $updated = & .\tools\handoff\Save-Checkpoint.ps1 `
 `Path`, `Owner`, `Worktree` and `Note` are required for saving.
 The note must contain meaningful authored content; its full text and whitespace are preserved in the JSON `note` field.
 The helper does not generate missing scope, decisions, verification or next actions.
-Follow the existing `session-checkpoint` skill when authoring that content.
+Follow the `clerk` skill when authoring that content.
 `Worktree` must be an existing directory.
 Status requires `Path`, expected `Owner` and expected `Worktree`; it inspects only that path.
 Missing required values fail without an interactive prompt.
@@ -71,7 +74,7 @@ No checks, setup hooks, package managers or shell wrappers are discovered or inv
 Avoid secrets in arguments or output; exact arguments and raw logs are retained in the approved private directory.
 
 ```powershell
-$result = & .\tools\handoff\Invoke-LocalVerification.ps1 `
+$result = & .\tools\clerk\Invoke-LocalVerification.ps1 `
     -Worktree 'C:\agent-worktrees\example' `
     -Executable 'C:\Program Files\PowerShell\7\pwsh.exe' `
     -ArgumentList @('-NoProfile', '-NonInteractive', '-File', '.\tests\Project.Tests.ps1') `
@@ -129,7 +132,7 @@ Verification evidence is a local observation, not human acceptance, independent 
 ## Focused regression harness
 
 ```powershell
-pwsh -NoProfile -NonInteractive -File .\tests\Handoff.Tests.ps1
+pwsh -NoProfile -NonInteractive -File .\tests\Clerk.Tests.ps1
 ```
 
 The self-contained harness downloads no packages and creates only disposable synthetic Git repositories and explicit temporary private destinations.

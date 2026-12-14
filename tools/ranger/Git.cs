@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 
-namespace AgentKit.Workspaces;
+namespace AgentKit.Ranger;
 
 /// <summary>The installed Git process's actual exit code and separate captured output streams.</summary>
 internal sealed record GitResult(int ExitCode, string Output, string Error);

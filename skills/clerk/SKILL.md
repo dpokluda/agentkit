@@ -1,9 +1,11 @@
 ---
-name: session-checkpoint
-description: Save a compact, evidence-backed checkpoint at an authorized work boundary or before reset, preserving decisions, verification, blockers, and resume pointers.
+name: clerk
+description: Maintain the records with Clerk. Save a compact, evidence-backed checkpoint at an authorized work boundary or before reset, preserving decisions, verification, blockers, and resume pointers.
 ---
 
-# Session checkpoint
+# Clerk
+
+**Maintains the records.**
 
 Preserve the minimum current state a fresh session needs to continue safely.
 Use at a meaningful work boundary, consequential decision, blocker, or before ending/resetting an implementation or investigation session.
@@ -11,8 +13,8 @@ Do not turn ordinary questions into checkpoint work or keep a transcript-shaped 
 
 Follow the installed instructions and the current task's authorization.
 This skill captures execution state; it does not change engineering policy, approve work, or grant execution permissions.
-Local handoff helpers are optional explicit actions, not automatic capture hooks or a worker runner.
-Use the [handoff helper README](../../tools/handoff/README.md) for their full contract and coverage limits.
+Clerk's local helpers are optional explicit actions, not automatic capture hooks or a worker runner.
+Use the [Clerk README](../../tools/clerk/README.md) for their full contract and coverage limits.
 Installing this skill does not install or run the helpers' dependencies.
 
 ## Choose a safe destination
@@ -101,10 +103,10 @@ Use private destinations under existing parents outside source checkouts; no des
 The complete authored resume note belongs in the JSON checkpoint's `note`, not just a status label.
 
 ```powershell
-$saved = & "$agentKitRoot\tools\handoff\Save-Checkpoint.ps1" `
+$saved = & "$agentKitRoot\tools\clerk\Save-Checkpoint.ps1" `
     -Path $checkpointPath -Owner $owner -Worktree $worktree -Note $authoredNote
 
-$status = & "$agentKitRoot\tools\handoff\Get-CheckpointStatus.ps1" `
+$status = & "$agentKitRoot\tools\clerk\Get-CheckpointStatus.ps1" `
     -Path $checkpointPath -Owner $owner -Worktree $worktree
 ```
 
@@ -119,7 +121,7 @@ An old unchanged note can still be current for its observed candidate; a recent 
 For one explicitly approved local check, use its absolute native executable path and argument array:
 
 ```powershell
-$verification = & "$agentKitRoot\tools\handoff\Invoke-LocalVerification.ps1" `
+$verification = & "$agentKitRoot\tools\clerk\Invoke-LocalVerification.ps1" `
     -Worktree $worktree -Executable $approvedExecutable -ArgumentList $approvedArguments `
     -EvidenceDirectory $newEvidenceDirectory
 ```

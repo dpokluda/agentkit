@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
-using AgentKit.Workspaces;
+using AgentKit.Ranger;
 using Xunit;
 
-namespace Workspaces.Tests;
+namespace Ranger.Tests;
 
 public sealed class CommandBoundaryTests
 {

@@ -14,6 +14,6 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <ProjectReference Include="..\..\tools\workspaces\Workspaces.csproj" />
+    <ProjectReference Include="..\..\tools\ranger\Ranger.csproj" />
   </ItemGroup>
 </Project>

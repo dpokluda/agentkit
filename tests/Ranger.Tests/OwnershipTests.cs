@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text;
-using AgentKit.Workspaces;
+using AgentKit.Ranger;
 using Xunit;
 
-namespace Workspaces.Tests;
+namespace Ranger.Tests;
 
 public sealed class OwnershipTests
 {
@@ -32,13 +32,13 @@ public sealed class OwnershipTests
     public async Task ClonesOfTheSameRemoteNeverShareSlotsOrIdentity()
     {
         using var fixture = await GitFixture.CreateAsync();
-        await fixture.GitAsync("remote", "add", "origin", "https://example.invalid/workspaces-test.git");
+        await fixture.GitAsync("remote", "add", "origin", "https://example.invalid/ranger-test.git");
         var second = Path.Combine(fixture.Root, "second [physical clone]");
         var secondPool = Path.Combine(fixture.Root, "second pool");
         await GitFixture.RunGitAsync(fixture.Root, "clone", "--quiet", "--no-hardlinks", "--no-checkout",
             "--", fixture.Repository, second);
         await GitFixture.RunGitAsync(second, "config", "core.hooksPath", Path.Combine(fixture.Root, "empty hooks"));
-        await GitFixture.RunGitAsync(second, "remote", "set-url", "origin", "https://example.invalid/workspaces-test.git");
+        await GitFixture.RunGitAsync(second, "remote", "set-url", "origin", "https://example.invalid/ranger-test.git");
         await GitFixture.RunGitAsync(second, "checkout", "--quiet", "main");
         await fixture.RegisterAsync(maxSlots: 1);
         var registration = await fixture.CliAsync("repo", "add", "second", "--path", second,

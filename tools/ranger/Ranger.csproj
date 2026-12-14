@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PackAsTool>true</PackAsTool>
-    <ToolCommandName>workspaces</ToolCommandName>
-    <PackageId>AgentKit.Workspaces</PackageId>
+    <ToolCommandName>ranger</ToolCommandName>
+    <PackageId>AgentKit.Ranger</PackageId>
     <Version>0.1.0</Version>
     <Description>Local Git worktree inventory and bounded, non-destructive workspace allocation.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -15,7 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.CommandLine" Version="2.0.0" />
-    <InternalsVisibleTo Include="Workspaces.Tests" />
+    <InternalsVisibleTo Include="Ranger.Tests" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

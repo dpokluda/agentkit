@@ -1,6 +1,8 @@
-# Workspaces
+# Ranger
 
-`workspaces` inventories the Git worktrees of explicitly registered clones and allocates fresh, bounded worktrees for local tasks.
+**Maintains the workspaces.**
+
+`ranger` inventories the Git worktrees of explicitly registered clones and allocates fresh, bounded worktrees for local tasks.
 Leases are durable, and release preserves the candidate rather than preparing it for reuse.
 This is a Windows/local-disk first implementation of increments A and B in `specs\agentic-workflow-tools.md`.
 Non-Windows execution is explicitly unsupported; there is no untested alternate path-resolution implementation.
@@ -13,36 +15,37 @@ The tool never evicts work, resets files, deletes branches, kills workers, fetch
 
 ## Build and run
 
-The source project is `tools\workspaces\Workspaces.csproj`.
+The source project is `tools\ranger\Ranger.csproj`.
 It requires the .NET 10 SDK to build and installed Git on `PATH`.
-The .NET tool package is `AgentKit.Workspaces`, version `0.1.0`, with executable name `workspaces`.
+The .NET tool package is `AgentKit.Ranger`, version `0.1.0`, with executable name `ranger`.
+An unrelated terminal file manager is also called `ranger`; if both are installed, invoke this tool by its full path.
 The packaged tool requires the .NET 10 runtime.
 
 From the AgentKit checkout:
 
 ```powershell
-dotnet build .\tools\workspaces\Workspaces.csproj
-dotnet .\tools\workspaces\bin\Debug\net10.0\Workspaces.dll --help
-dotnet test .\tests\Workspaces.Tests\Workspaces.Tests.csproj
+dotnet build .\tools\ranger\Ranger.csproj
+dotnet .\tools\ranger\bin\Debug\net10.0\Ranger.dll --help
+dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj
 ```
 
 The following creates a package in an explicitly chosen artifact directory, not a live installation:
 
 ```powershell
-$packageRoot = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-workspaces-packages'
-dotnet pack .\tools\workspaces\Workspaces.csproj --configuration Release --output $packageRoot
+$packageRoot = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-ranger-packages'
+dotnet pack .\tools\ranger\Ranger.csproj --configuration Release --output $packageRoot
 ```
 
 If installation is separately authorized, use an isolated tool directory first:
 
 ```powershell
-$toolRoot = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-workspaces-tools'
-dotnet tool install AgentKit.Workspaces --version 0.1.0 --add-source $packageRoot --tool-path $toolRoot
-& (Join-Path $toolRoot 'workspaces.exe') --help
+$toolRoot = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-ranger-tools'
+dotnet tool install AgentKit.Ranger --version 0.1.0 --add-source $packageRoot --tool-path $toolRoot
+& (Join-Path $toolRoot 'ranger.exe') --help
 ```
 
 Neither building nor packing installs the tool or changes an agent profile.
-No daemon, setup script, app database integration or automatic firstmate worker is installed.
+No daemon, setup script, app database integration or automatic Chief worker is installed.
 
 ## Commands
 
@@ -51,12 +54,12 @@ Without `--json`, output is human-readable.
 Help and version requests use the normal command-line help/version text.
 
 ```text
-workspaces repo add <name> --path <existing-clone-or-worktree> --pool-root <directory> --max-slots <positive-int>
-workspaces list [--repo <name>]
-workspaces inspect <workspace-id>
-workspaces acquire --repo <name> --base <local-ref-or-commit> --branch <new-branch> --task <task-id> --owner <owner-id> --request-id <id> [--session <session-id>]
-workspaces release <workspace-id> --lease <lease-id> --outcome <candidate-ready|blocked|failed|stopped> [--checkpoint <path>]
-workspaces doctor [--repo <name>]
+ranger repo add <name> --path <existing-clone-or-worktree> --pool-root <directory> --max-slots <positive-int>
+ranger list [--repo <name>]
+ranger inspect <workspace-id>
+ranger acquire --repo <name> --base <local-ref-or-commit> --branch <new-branch> --task <task-id> --owner <owner-id> --request-id <id> [--session <session-id>]
+ranger release <workspace-id> --lease <lease-id> --outcome <candidate-ready|blocked|failed|stopped> [--checkpoint <path>]
+ranger doctor [--repo <name>]
 ```
 
 Registration admits a trusted existing, non-bare clone.
@@ -99,12 +102,12 @@ Use an existing trusted test clone, explicit temporary state and an empty pool:
 ```powershell
 $state = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-example-state'
 $pool = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-example-pool'
-workspaces repo add example --path 'C:\src\example' --pool-root $pool --max-slots 2 --state-root $state --json
-workspaces list --repo example --state-root $state --json
-$allocation = workspaces acquire --repo example --base main --branch task/T017 --task T017 --owner local-job --request-id job-T017 --state-root $state --json | ConvertFrom-Json
-workspaces inspect $allocation.data.workspaceId --state-root $state --json
-workspaces release $allocation.data.workspaceId --lease $allocation.data.leaseId --outcome candidate-ready --state-root $state --json
-workspaces doctor --repo example --state-root $state --json
+ranger repo add example --path 'C:\src\example' --pool-root $pool --max-slots 2 --state-root $state --json
+ranger list --repo example --state-root $state --json
+$allocation = ranger acquire --repo example --base main --branch task/T017 --task T017 --owner local-job --request-id job-T017 --state-root $state --json | ConvertFrom-Json
+ranger inspect $allocation.data.workspaceId --state-root $state --json
+ranger release $allocation.data.workspaceId --lease $allocation.data.leaseId --outcome candidate-ready --state-root $state --json
+ranger doctor --repo example --state-root $state --json
 ```
 
 The example does not run a worker.
@@ -114,7 +117,7 @@ Do not store runtime state or private checkpoints in the public AgentKit source 
 
 ## State and interrupted operations
 
-The default state root is `%LOCALAPPDATA%\AgentKit\workspaces`.
+The default state root is `%LOCALAPPDATA%\AgentKit\ranger`.
 `--state-root` selects a separate root for tests or an explicitly managed local environment.
 Use the same root for cooperating callers.
 State is versioned JSON: a registration index, one catalog per physical clone, and a matching ownership marker in each pool.

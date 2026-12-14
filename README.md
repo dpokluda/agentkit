@@ -2,6 +2,17 @@
 
 A personal collection of tools, agents, skills, and instructions to support agentic development workflows.
 
+## Components
+
+| Name | Role |
+| --- | --- |
+| **chief** | **Coordinates the work.** Delegation, orchestration and supervision. Agent profile in `agents/chief.agent.md`. |
+| **ranger** | **Maintains the workspaces.** Worktree provisioning and lifecycle management. CLI in `tools/ranger/`, skill in `skills/ranger/`. |
+| **clerk** | **Maintains the records.** Session state, checkpoints, recovery, reporting and handover. Helpers in `tools/clerk/`, skill in `skills/clerk/`. |
+
+A *memento*, the record Clerk keeps for each job, and a bounded unattended *night shift* mode for Chief are planned but not implemented.
+Today Clerk saves that record as a checkpoint.
+
 ## Structure
 
 - **`agents/`**: Custom agents with specialized roles and responsibilities.
@@ -14,16 +25,16 @@ A personal collection of tools, agents, skills, and instructions to support agen
   Each skill directory includes its `SKILL.md` and any helper scripts.
 - **`scripts/`**: Local agent-profile setup through `Install-AgentKit.ps1`.
 - **`templates/`**: Starter repository instructions, including `AGENTS.md`.
-- **`tests/`**: PowerShell installer/handoff regression tests and .NET workspace tests.
-- **`tools/`**: Specify helpers, the `workspaces` CLI, and checkpoint/local-verification helpers, separate from profile installation.
+- **`tests/`**: PowerShell installer and Clerk regression tests, and .NET Ranger tests.
+- **`tools/`**: Specify helpers, the `ranger` CLI, and the `clerk` checkpoint and local-verification helpers, separate from profile installation.
 
 ## Usage
 
 The components are intended to be used independently or combined as needed, depending on the agent, environment, and workflow.
 
-This public set includes the `firstmate` and `principal-strategy-reviewer` agent profiles.
-The shared skills are `csharp-stylefix`, `csharp-xmldoc`, `instruction-review`, `session-checkpoint`, `session-id`, `strategy-review`,
-`technical-whitepaper`, `teams-thread-extract`, and `worktree-management`.
+This public set includes the `chief` and `principal-strategy-reviewer` agent profiles.
+The shared skills are `clerk`, `csharp-stylefix`, `csharp-xmldoc`, `instruction-review`, `ranger`, `session-id`, `strategy-review`,
+`technical-whitepaper`, and `teams-thread-extract`.
 The session-ID and Teams skills include their local helper scripts.
 
 The current `study-book-author` family is deliberately excluded as a unit, including its agent profiles, skill, and reference workflows.
@@ -159,8 +170,8 @@ Root-level `OPINIONS.md` and `VOICE.md` are not installed as automatically loade
 Description-only frontmatter does not provide universal task-conditional loading.
 Separating the files improves maintenance but does not, by itself, reduce context use.
 
-Firstmate uses the host's supported native project and isolated-session tools for workers.
-Workspace allocation is separate from worker execution; a leased checkout does not make a native app worker run there.
+Chief uses the host's supported native project and isolated-session tools for workers.
+Ranger's workspace allocation is separate from worker execution; a leased checkout does not make a native app worker run there.
 No external worker runner or automatic checkpoint hook is supplied.
 The session-ID skill uses the current host's session tools and reports unavailable data rather than inventing it.
 Teams extraction requires a separately configured, authorized WorkIQ connector; its renderer uses Python 3.10+ and the standard library.
@@ -169,7 +180,7 @@ Installing the files does not install their tool dependencies or grant connector
 
 ## Supervised local workflow
 
-Firstmate keeps Spec Kit as the requirements, design, and task authority while returning a review-ready candidate in a preserved local worktree.
+Chief keeps Spec Kit as the requirements, design, and task authority while returning a review-ready candidate in a preserved local worktree.
 Select it through the host's agent selection mechanism and provide a bounded job brief:
 
 ```text
@@ -183,43 +194,42 @@ Checkpoint: <approved private path or persistent session-artifact convention>
 Deliverable: a review-ready worktree, with evidence and an honest continuation point
 ```
 
-The companion `worktree-management` skill inventories worktrees, distinguishes lifecycle ownership, and preserves allocated candidates.
-The `session-checkpoint` and `instruction-review` skills preserve authorized execution state and propose evidence-backed improvements.
+The companion `ranger` skill inventories worktrees, distinguishes lifecycle ownership, and preserves allocated candidates.
+The `clerk` and `instruction-review` skills preserve authorized execution state and propose evidence-backed improvements.
 Use real returned paths and IDs, report missing or stale evidence, and keep proposed instruction edits separate from approved policy.
 These skills do not create a second task tracker or automatically change standing policy.
 An existing spec is not authorization to implement it, and an experiment is not acceptance of its design.
 Rehearse discovery, local validation, and actual host permission boundaries before an unattended run.
 These definitions do not sandbox tools, enforce spending limits, schedule jobs, install an orchestration stack, or authorize publication.
-This is the local coordinator profile, not an installation of Kun's full Firstmate distro.
 
 ## Local workflow tools
 
-The [workspaces tool](tools/workspaces/README.md) targets Windows/local disks and uses .NET 10, System.CommandLine, and installed Git.
+[Ranger](tools/ranger/README.md) targets Windows/local disks and uses .NET 10, System.CommandLine, and installed Git.
 It registers existing clones, inventories worktrees, allocates bounded fresh slots with durable leases, and releases candidates into retained state.
 Retained slots still consume capacity; recycling, removal, and an external worker runner are not implemented.
-State defaults to `%LOCALAPPDATA%\AgentKit\workspaces`, outside source checkouts, with an explicit `--state-root` override.
+State defaults to `%LOCALAPPDATA%\AgentKit\ranger`, outside source checkouts, with an explicit `--state-root` override.
 The standalone CLI reports unknown app/session metadata rather than inferring it from worktree names.
 
 From this checkout with the .NET 10 SDK, build, test, pack, or inspect source-command help:
 
 ```powershell
-dotnet build .\tools\workspaces\Workspaces.csproj
-dotnet test .\tests\Workspaces.Tests\Workspaces.Tests.csproj
-dotnet pack .\tools\workspaces\Workspaces.csproj --configuration Release
-dotnet run --project .\tools\workspaces\Workspaces.csproj -- --help
+dotnet build .\tools\ranger\Ranger.csproj
+dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj
+dotnet pack .\tools\ranger\Ranger.csproj --configuration Release
+dotnet run --project .\tools\ranger\Ranger.csproj -- --help
 ```
 
 These source commands may restore NuGet dependencies.
-The workspace tests additionally require PowerShell 7.
-Packing creates `AgentKit.Workspaces`; it does not install the tool.
+The Ranger tests additionally require PowerShell 7.
+Packing creates `AgentKit.Ranger`; it does not install the tool.
 Use the tool README for installation, CLI/JSON examples, exit codes, and limitations.
 
-The [handoff helpers](tools/handoff/README.md) require PowerShell 7 and explicit, authorized private destinations.
+[Clerk's helpers](tools/clerk/README.md) require PowerShell 7 and explicit, authorized private destinations.
 `Save-Checkpoint.ps1` preserves the authored resume note and observed candidate; `Get-CheckpointStatus.ps1` checks that one named record.
 `Invoke-LocalVerification.ps1` runs one approved native command and records its candidate basis, exit code, and separate output logs.
 Use a new evidence directory with an existing parent outside source checkouts.
 Missing or stale evidence remains visible; these helpers do not schedule capture, discover all checkpoints, or apply instruction proposals.
-The `session-checkpoint` skill shows the handoff workflow without replacing Spec Kit task state.
+The `clerk` skill shows the handoff workflow without replacing Spec Kit task state.
 
 ## Validate the installer
 
@@ -235,6 +245,13 @@ Real symbolic-link cases require filesystem permission and are explicitly skippe
 Those cases cover actual link paths, rerun rejection, broken links, and partial links remaining after a later failure.
 Cleanup unlinks test links without traversing their targets.
 Runtime discovery in Copilot or Claude remains a separate attended check; filesystem tests do not prove a harness loaded the content.
+
+## Acknowledgements
+
+Chief, Ranger, and Clerk were inspired by Kun Chen's [Firstmate](https://github.com/kunchenguid/firstmate), [Treehouse](https://github.com/kunchenguid/treehouse),
+and [stow](https://github.com/kunchenguid/firstmate/blob/main/skills/stow/SKILL.md).
+The planned night-shift mode was inspired by his [gnhf](https://github.com/kunchenguid/gnhf).
+AgentKit is not affiliated with those projects and does not install them.
 
 ## License
 

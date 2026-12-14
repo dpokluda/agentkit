@@ -1,14 +1,14 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Shared path, checkpoint and candidate observations for the manual handoff helpers.
+Shared path, checkpoint and candidate observations for the Clerk helpers.
 .DESCRIPTION
 Checkpoint records hold an authored note and its candidate fingerprint.
 Candidate records distinguish observed content from unknown coverage; ignored and external inputs remain outside the fingerprint.
 These helpers do not discover jobs, run project checks or authorize writes.
 #>
 
-function Resolve-HandoffPath([string]$Path, [string]$Name) {
+function Resolve-ClerkPath([string]$Path, [string]$Name) {
     if ([string]::IsNullOrWhiteSpace($Path)) {
         throw "$Name is required; no default destination or worktree is selected."
     }
@@ -28,7 +28,7 @@ function Resolve-HandoffPath([string]$Path, [string]$Name) {
     return $fullPath
 }
 
-function Get-HandoffItem([string]$Path) {
+function Get-ClerkItem([string]$Path) {
     try {
         return Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     } catch [System.Management.Automation.ItemNotFoundException] {
@@ -36,10 +36,10 @@ function Get-HandoffItem([string]$Path) {
     }
 }
 
-function Assert-HandoffUnlinkedPath([string]$Path) {
+function Assert-ClerkUnlinkedPath([string]$Path) {
     $current = $Path
     while ($current) {
-        $item = Get-HandoffItem $current
+        $item = Get-ClerkItem $current
         if ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "Linked paths are not supported here: '$current'. Use the direct filesystem path."
         }
@@ -52,10 +52,10 @@ function Assert-HandoffUnlinkedPath([string]$Path) {
 .SYNOPSIS
 Requires an existing private parent; source checkouts and linked ancestry cannot receive runtime notes or logs.
 #>
-function Assert-HandoffDestination([string]$Path, [string]$Worktree) {
-    Assert-HandoffUnlinkedPath $Path
+function Assert-ClerkDestination([string]$Path, [string]$Worktree) {
+    Assert-ClerkUnlinkedPath $Path
     $parent = [IO.Path]::GetDirectoryName($Path)
-    $item = Get-HandoffItem $parent
+    $item = Get-ClerkItem $parent
     if ($null -eq $item -or -not $item.PSIsContainer) {
         throw "Destination parent must already be an existing directory: '$parent'."
     }
@@ -72,7 +72,7 @@ function Assert-HandoffDestination([string]$Path, [string]$Worktree) {
     # The destination could be in a third checkout, not just this job or the AgentKit source.
     $current = $parent
     while ($current) {
-        if ($null -ne (Get-HandoffItem (Join-Path $current '.git'))) {
+        if ($null -ne (Get-ClerkItem (Join-Path $current '.git'))) {
             throw "Runtime checkpoints and evidence must stay outside Git checkouts: '$Path'."
         }
 
@@ -80,7 +80,7 @@ function Assert-HandoffDestination([string]$Path, [string]$Worktree) {
     }
 }
 
-function Get-HandoffTextHash([AllowEmptyString()][string]$Text) {
+function Get-ClerkTextHash([AllowEmptyString()][string]$Text) {
     $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($Text))
     try {
         return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
@@ -93,7 +93,7 @@ function Get-HandoffTextHash([AllowEmptyString()][string]$Text) {
 .SYNOPSIS
 Reads one versioned note, rejecting incomplete records and manual text edits rather than replacing them.
 #>
-function Read-HandoffCheckpoint([string]$Path) {
+function Read-ClerkCheckpoint([string]$Path) {
     $text = Get-Content -LiteralPath $Path -Raw -Encoding utf8
 
     # Newer PowerShell versions infer JSON dates unless told to preserve authored strings.
@@ -113,7 +113,7 @@ function Read-HandoffCheckpoint([string]$Path) {
         throw "Incomplete checkpoint metadata in '$Path'; existing content was not replaced."
     }
 
-    if ($record.noteSha256 -ne (Get-HandoffTextHash $record.note)) {
+    if ($record.noteSha256 -ne (Get-ClerkTextHash $record.note)) {
         throw "The authored note was edited outside this helper: '$Path'. Preserve it and use a new authorized path."
     }
 
@@ -124,7 +124,7 @@ function Read-HandoffCheckpoint([string]$Path) {
 .SYNOPSIS
 Runs read-only Git with literal arguments and isolated Git settings, preserving separate stdout and error evidence.
 #>
-function Invoke-HandoffGitRead([string]$Executable, [string]$Worktree, [string[]]$Arguments, [int[]]$AllowedExitCodes = @(0)) {
+function Invoke-ClerkGitRead([string]$Executable, [string]$Worktree, [string[]]$Arguments, [int[]]$AllowedExitCodes = @(0)) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $Executable
     $start.WorkingDirectory = $Worktree
@@ -180,7 +180,7 @@ Fingerprints the exact local Git candidate, including staged changes and non-ign
 Unknown or unsupported observations return reasons, not a clean claim.
 This is not an atomic filesystem snapshot, and it does not prove that no other writer is active.
 #>
-function Get-HandoffCandidate([string]$Worktree) {
+function Get-ClerkCandidate([string]$Worktree) {
     $candidate = [ordered]@{
         state = 'unknown'
         observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
@@ -201,8 +201,8 @@ function Get-HandoffCandidate([string]$Worktree) {
     }
 
     try {
-        Assert-HandoffUnlinkedPath $Worktree
-        $directory = Get-HandoffItem $Worktree
+        Assert-ClerkUnlinkedPath $Worktree
+        $directory = Get-ClerkItem $Worktree
         if ($null -eq $directory -or -not $directory.PSIsContainer) {
             throw "Worktree directory is unavailable: '$Worktree'."
         }
@@ -214,7 +214,7 @@ function Get-HandoffCandidate([string]$Worktree) {
 
         # Bind coverage to this top-level checkout and physical clone, not just a branch or remote name.
         $options = @{ Executable = $git.Source; Worktree = $Worktree }
-        $root = (Invoke-HandoffGitRead @options -Arguments @('rev-parse', '--show-toplevel')).Trim()
+        $root = (Invoke-ClerkGitRead @options -Arguments @('rev-parse', '--show-toplevel')).Trim()
         if ($IsWindows) {
             $root = $root.Replace('/', '\')
         }
@@ -225,7 +225,7 @@ function Get-HandoffCandidate([string]$Worktree) {
             throw "Worktree must be the Git top-level directory for candidate coverage; observed '$root'."
         }
 
-        $common = (Invoke-HandoffGitRead @options -Arguments @('rev-parse', '--git-common-dir')).Trim()
+        $common = (Invoke-ClerkGitRead @options -Arguments @('rev-parse', '--git-common-dir')).Trim()
         if ($IsWindows) {
             $common = $common.Replace('/', '\')
         }
@@ -234,22 +234,22 @@ function Get-HandoffCandidate([string]$Worktree) {
         }
 
         $candidate.repository = [IO.Path]::GetFullPath($common)
-        Assert-HandoffUnlinkedPath $candidate.repository
+        Assert-ClerkUnlinkedPath $candidate.repository
 
-        $candidate.head = (Invoke-HandoffGitRead @options -Arguments @('rev-parse', '--verify', 'HEAD')).Trim()
-        $branch = (Invoke-HandoffGitRead @options -Arguments @('symbolic-ref', '--quiet', '--short', 'HEAD') -AllowedExitCodes @(0, 1)).Trim()
+        $candidate.head = (Invoke-ClerkGitRead @options -Arguments @('rev-parse', '--verify', 'HEAD')).Trim()
+        $branch = (Invoke-ClerkGitRead @options -Arguments @('symbolic-ref', '--quiet', '--short', 'HEAD') -AllowedExitCodes @(0, 1)).Trim()
         if ($branch) {
             $candidate.branch = $branch
         }
 
-        $sparse = (Invoke-HandoffGitRead @options -Arguments @('config', '--bool', 'core.sparseCheckout') -AllowedExitCodes @(0, 1)).Trim()
+        $sparse = (Invoke-ClerkGitRead @options -Arguments @('config', '--bool', 'core.sparseCheckout') -AllowedExitCodes @(0, 1)).Trim()
         if ($sparse -eq 'true') {
             throw 'Sparse checkouts are not covered by this candidate helper.'
         }
 
         # Hash index entries, not short-status text: staged content can change while the worktree bytes stay identical.
-        $index = Invoke-HandoffGitRead @options -Arguments @('ls-files', '--stage', '-z')
-        $untracked = Invoke-HandoffGitRead @options -Arguments @('ls-files', '--others', '--exclude-standard', '-z')
+        $index = Invoke-ClerkGitRead @options -Arguments @('ls-files', '--stage', '-z')
+        $untracked = Invoke-ClerkGitRead @options -Arguments @('ls-files', '--others', '--exclude-standard', '-z')
         $files = [Collections.Generic.List[object]]::new()
         $trackedPaths = [Collections.Generic.List[string]]::new()
         foreach ($entry in $index.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)) {
@@ -269,8 +269,8 @@ function Get-HandoffCandidate([string]$Worktree) {
         foreach ($relative in @($trackedPaths.ToArray()) + $untrackedPaths) {
             $local = if ($IsWindows) { $relative.Replace('/', '\') } else { $relative }
             $filePath = Join-Path $Worktree $local
-            Assert-HandoffUnlinkedPath $filePath
-            $item = Get-HandoffItem $filePath
+            Assert-ClerkUnlinkedPath $filePath
+            $item = Get-ClerkItem $filePath
             if ($null -ne $item -and $item.PSIsContainer) {
                 throw "Nested repositories or directory entries are not covered: '$relative'."
             }
@@ -279,7 +279,7 @@ function Get-HandoffCandidate([string]$Worktree) {
             $files.Add([ordered]@{ path = $relative; present = $null -ne $item; sha256 = $hash })
         }
 
-        $candidate.indexSha256 = Get-HandoffTextHash $index
+        $candidate.indexSha256 = Get-ClerkTextHash $index
         $basis = [ordered]@{
             worktree = if ($IsWindows) { $root.ToUpperInvariant() } else { $root }
             repository = if ($IsWindows) { $candidate.repository.ToUpperInvariant() } else { $candidate.repository }
@@ -289,7 +289,7 @@ function Get-HandoffCandidate([string]$Worktree) {
             files = $files.ToArray()
         }
 
-        $candidate.fingerprint = Get-HandoffTextHash (ConvertTo-Json -InputObject $basis -Depth 8 -Compress)
+        $candidate.fingerprint = Get-ClerkTextHash (ConvertTo-Json -InputObject $basis -Depth 8 -Compress)
         $candidate.trackedFileCount = $trackedPaths.Count
         $candidate.untrackedFileCount = $untrackedPaths.Count
         $candidate.state = 'observed'

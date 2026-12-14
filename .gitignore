@@ -1,4 +1,4 @@
-/tools/workspaces/bin/
-/tools/workspaces/obj/
-/tests/Workspaces.Tests/bin/
-/tests/Workspaces.Tests/obj/
+/tools/ranger/bin/
+/tools/ranger/obj/
+/tests/Ranger.Tests/bin/
+/tests/Ranger.Tests/obj/

@@ -18,16 +18,16 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Handoff.Common.ps1')
+. (Join-Path $PSScriptRoot 'Clerk.Common.ps1')
 
-$evidence = Resolve-HandoffPath $EvidenceDirectory 'EvidenceDirectory'
-$worktreePath = Resolve-HandoffPath $Worktree 'Worktree'
+$evidence = Resolve-ClerkPath $EvidenceDirectory 'EvidenceDirectory'
+$worktreePath = Resolve-ClerkPath $Worktree 'Worktree'
 if ([string]::IsNullOrWhiteSpace($Executable) -or -not [IO.Path]::IsPathFullyQualified($Executable)) {
     throw 'Executable is required and must be an explicitly approved absolute native executable path.'
 }
 
-$executablePath = Resolve-HandoffPath $Executable 'Executable'
-$program = Get-HandoffItem $executablePath
+$executablePath = Resolve-ClerkPath $Executable 'Executable'
+$program = Get-ClerkItem $executablePath
 if ($null -eq $program -or $program.PSIsContainer) {
     throw "Executable does not exist as a file: '$executablePath'."
 }
@@ -40,13 +40,13 @@ if ($null -eq $ArgumentList -or @($ArgumentList | Where-Object { $null -eq $_ })
     throw 'ArgumentList cannot contain null; supply an empty array for no arguments.'
 }
 
-$directory = Get-HandoffItem $worktreePath
+$directory = Get-ClerkItem $worktreePath
 if ($null -eq $directory -or -not $directory.PSIsContainer) {
     throw "Worktree must be an existing directory: '$worktreePath'."
 }
 
-Assert-HandoffDestination $evidence $worktreePath
-if ($null -ne (Get-HandoffItem $evidence)) {
+Assert-ClerkDestination $evidence $worktreePath
+if ($null -ne (Get-ClerkItem $evidence)) {
     throw "EvidenceDirectory already exists; choose a new explicit directory: '$evidence'."
 }
 
@@ -62,7 +62,7 @@ $record = [ordered]@{
     completedAtUtc = $null
     exitCode = $null
     outcome = 'blocked'
-    candidateBefore = Get-HandoffCandidate $worktreePath
+    candidateBefore = Get-ClerkCandidate $worktreePath
     candidateAfter = $null
     freshness = 'unknown'
     stdoutPath = Join-Path $evidence 'stdout.log'
@@ -126,7 +126,7 @@ try {
 }
 
 # Command success and candidate coverage are independent: a passing command can change the code it was checking.
-$record.candidateAfter = Get-HandoffCandidate $worktreePath
+$record.candidateAfter = Get-ClerkCandidate $worktreePath
 if ($record.candidateBefore.state -eq 'observed' -and $record.candidateAfter.state -eq 'observed') {
     $record.freshness = if ($record.candidateBefore.fingerprint -eq $record.candidateAfter.fingerprint) { 'current' } else { 'stale' }
     if ($record.freshness -eq 'stale') {

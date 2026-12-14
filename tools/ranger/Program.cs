@@ -1,7 +1,7 @@
 using System.CommandLine;
 using System.Text.Json;
 
-namespace AgentKit.Workspaces;
+namespace AgentKit.Ranger;
 
 /// <summary>Defines CLI commands and keeps command results separate from human diagnostics.</summary>
 internal static class Program
@@ -19,7 +19,7 @@ internal static class Program
         var json = new Option<bool>("--json") { Description = "Write the version-1 JSON response to stdout.", Recursive = true };
         var stateRoot = new Option<string?>("--state-root")
         {
-            Description = "Catalog root (default: LocalApplicationData\\AgentKit\\workspaces); keep outside source/pool.",
+            Description = "Catalog root (default: LocalApplicationData\\AgentKit\\ranger); keep outside source/pool.",
             Recursive = true
         };
         root.Options.Add(json);
@@ -151,7 +151,7 @@ internal static class Program
             throw new WorkspaceException("cannot_verify", "LocalApplicationData is unavailable; supply --state-root explicitly.");
         }
 
-        return Path.Combine(local, "AgentKit", "workspaces");
+        return Path.Combine(local, "AgentKit", "ranger");
     }
 
     private static async Task<int> WriteAsync(Response response, bool json, TextWriter output, TextWriter error)

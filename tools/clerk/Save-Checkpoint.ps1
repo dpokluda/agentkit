@@ -20,10 +20,10 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Handoff.Common.ps1')
+. (Join-Path $PSScriptRoot 'Clerk.Common.ps1')
 
-$checkpointPath = Resolve-HandoffPath $Path 'Path'
-$worktreePath = Resolve-HandoffPath $Worktree 'Worktree'
+$checkpointPath = Resolve-ClerkPath $Path 'Path'
+$worktreePath = Resolve-ClerkPath $Worktree 'Worktree'
 if ([string]::IsNullOrWhiteSpace($Owner)) {
     throw 'Owner is required.'
 }
@@ -31,26 +31,26 @@ if ([string]::IsNullOrWhiteSpace($Note)) {
     throw 'Note is required and must contain authored content.'
 }
 
-$directory = Get-HandoffItem $worktreePath
+$directory = Get-ClerkItem $worktreePath
 if ($null -eq $directory -or -not $directory.PSIsContainer) {
     throw "Worktree must be an existing directory: '$worktreePath'."
 }
 
-Assert-HandoffDestination $checkpointPath $worktreePath
+Assert-ClerkDestination $checkpointPath $worktreePath
 
 # Guard the current note before capturing or replacing anything; locks coordinate these helpers, not arbitrary editors.
 $lockPath = "$checkpointPath.lock"
-Assert-HandoffUnlinkedPath $lockPath
+Assert-ClerkUnlinkedPath $lockPath
 $lock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 $temporary = $null
 try {
-    $existing = Get-HandoffItem $checkpointPath
+    $existing = Get-ClerkItem $checkpointPath
     if ($null -ne $existing) {
         if ($existing.PSIsContainer) {
             throw "Checkpoint path is occupied by a directory: '$checkpointPath'."
         }
 
-        $previous = Read-HandoffCheckpoint $checkpointPath
+        $previous = Read-ClerkCheckpoint $checkpointPath
         if ($previous.record.owner -cne $Owner) {
             throw "Checkpoint belongs to another owner: '$($previous.record.owner)'."
         }
@@ -75,8 +75,8 @@ try {
         worktree = $worktreePath
         savedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         note = $Note
-        noteSha256 = Get-HandoffTextHash $Note
-        candidate = Get-HandoffCandidate $worktreePath
+        noteSha256 = Get-ClerkTextHash $Note
+        candidate = Get-ClerkCandidate $worktreePath
     }
     $json = ConvertTo-Json -InputObject $record -Depth 12
 
@@ -98,7 +98,7 @@ try {
     [IO.File]::Move($temporary, $checkpointPath, $null -ne $existing)
     $temporary = $null
 
-    $readback = Read-HandoffCheckpoint $checkpointPath
+    $readback = Read-ClerkCheckpoint $checkpointPath
     if ($readback.record.note -cne $Note -or (Get-Content -LiteralPath $checkpointPath -Raw -Encoding utf8) -cne $json) {
         throw "Checkpoint readback did not match the authored record: '$checkpointPath'. Persistence is not verified."
     }

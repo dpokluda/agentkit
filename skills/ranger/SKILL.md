@@ -1,15 +1,17 @@
 ---
-name: worktree-management
-description: Inspect worktree ownership and manage explicitly authorized workspaces CLI leases, preserving candidates and external or app-native checkouts.
+name: ranger
+description: Maintain the workspaces with Ranger. Inspect worktree ownership and manage explicitly authorized leases, preserving candidates and external or app-native checkouts.
 ---
 
-# Worktree management
+# Ranger
+
+**Maintains the workspaces.**
 
 Make the current worktrees understandable before allocating another checkout.
-Use the `workspaces` CLI for its own inventory and managed slots, and supported host tools for native session metadata.
+Use the `ranger` CLI for its own inventory and managed slots, and supported host tools for native session metadata.
 This skill is not a worker runner, a sandbox, or permission to create branches or remove work.
 Installing the skill does not install the .NET tool, its runtime, or Git.
-Use the [workspaces README](../../tools/workspaces/README.md) for prerequisites, packaging, output fields, and error codes.
+Use the [Ranger README](../../tools/ranger/README.md) for prerequisites, packaging, output fields, and error codes.
 If the executable is unavailable, report that limitation rather than installing it or pretending manager leases are available.
 
 ## Inventory first
@@ -19,16 +21,16 @@ For an explicitly authorized registration, choose the clone, a separate pool roo
 The following PowerShell examples use illustrative paths and capacity, not defaults:
 
 ```powershell
-workspaces repo add example --path 'C:\src\example' --pool-root 'C:\agent-worktrees\example' --max-slots 3 --json
-workspaces list --repo example --json
-workspaces inspect '<returned-workspace-id>' --json
+ranger repo add example --path 'C:\src\example' --pool-root 'C:\agent-worktrees\example' --max-slots 3 --json
+ranger list --repo example --json
+ranger inspect '<returned-workspace-id>' --json
 ```
 
 Report actual workspace IDs, full paths, branch or detached state, HEAD, local changes, leases, and checkpoint references where known.
 Separate observed Git/filesystem state from catalog metadata and worker claims.
 Unknown or inaccessible state is not evidence that a checkout is clean or idle.
 Use `--json` for automation and check both the process exit and the versioned response's `ok`, `error`, and `warnings`.
-Keep the same state root across commands; its default is `%LOCALAPPDATA%\AgentKit\workspaces`, with an explicit `--state-root` override.
+Keep the same state root across commands; its default is `%LOCALAPPDATA%\AgentKit\ranger`, with an explicit `--state-root` override.
 
 Distinguish the manager's own slots from the primary checkout and external worktrees.
 App-native and manually created worktrees remain owned by their original lifecycle manager.
@@ -47,7 +49,7 @@ Record the actual returned workspace ID, path, lease ID, base ref/commit, and re
 Announce those values rather than an intended path or invented session ID.
 
 ```powershell
-workspaces acquire --repo example --base origin/main --branch firstmate/task-017 `
+ranger acquire --repo example --base origin/main --branch chief/task-017 `
     --task T017 --owner '<actual-owner-id>' --request-id '<recorded-request-id>' --json
 ```
 
@@ -68,7 +70,7 @@ Keep one active writer per checkout.
 
 ## Handoff and retain
 
-Before releasing a lease, establish that the job's writer has stopped and use `session-checkpoint` to verify the authorized handoff.
+Before releasing a lease, establish that the job's writer has stopped and use `clerk` to verify the authorized handoff.
 Record the actual candidate and verification evidence, including missing or stale coverage.
 Use the returned workspace and lease IDs for release, not a directory-name guess or another job's lease.
 
@@ -76,7 +78,7 @@ Release records the outcome and checkpoint reference and leaves the checkout ret
 For example, after a verified review-ready handoff:
 
 ```powershell
-workspaces release '<returned-workspace-id>' --lease '<returned-lease-id>' `
+ranger release '<returned-workspace-id>' --lease '<returned-lease-id>' `
     --outcome candidate-ready --checkpoint '<verified-checkpoint-path>' --json
 ```
 
@@ -85,5 +87,5 @@ The recorded outcome and checkpoint path are not an independent verification res
 Release does not reset or clean files, delete a branch, publish work, or make the slot available for reuse.
 Retained slots still count toward capacity, and cleanup, recycling, and removal are not implemented.
 Preserve retained work and report exhausted capacity rather than inventing a cleanup command.
-Use `workspaces doctor --repo example --json` for diagnostics, not automatic repair or lease release.
+Use `ranger doctor --repo example --json` for diagnostics, not automatic repair or lease release.
 For native or other external checkouts, use the owning system only under separate authorization; never delete their folders through this CLI.

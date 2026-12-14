@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
-using AgentKit.Workspaces;
+using AgentKit.Ranger;
 using Xunit;
 
-namespace Workspaces.Tests;
+namespace Ranger.Tests;
 
 public sealed class SafetyTests
 {

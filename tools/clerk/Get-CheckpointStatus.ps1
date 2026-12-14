@@ -11,10 +11,10 @@ param([string]$Path, [string]$Owner, [string]$Worktree)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'Handoff.Common.ps1')
+. (Join-Path $PSScriptRoot 'Clerk.Common.ps1')
 
-$checkpointPath = Resolve-HandoffPath $Path 'Path'
-$worktreePath = Resolve-HandoffPath $Worktree 'Worktree'
+$checkpointPath = Resolve-ClerkPath $Path 'Path'
+$worktreePath = Resolve-ClerkPath $Worktree 'Worktree'
 if ([string]::IsNullOrWhiteSpace($Owner)) {
     throw 'Owner is required.'
 }
@@ -39,8 +39,8 @@ $result = [ordered]@{
 }
 
 try {
-    Assert-HandoffUnlinkedPath $checkpointPath
-    $item = Get-HandoffItem $checkpointPath
+    Assert-ClerkUnlinkedPath $checkpointPath
+    $item = Get-ClerkItem $checkpointPath
     if ($null -eq $item) {
         $result.state = 'missing'
         $result.persisted = $false
@@ -53,7 +53,7 @@ try {
         throw 'Checkpoint path is a directory, not a saved record.'
     }
 
-    $saved = Read-HandoffCheckpoint $checkpointPath
+    $saved = Read-ClerkCheckpoint $checkpointPath
     $record = $saved.record
     $result.owner = $record.owner
     $result.worktree = $record.worktree
@@ -72,7 +72,7 @@ try {
     }
 
     # A readable note can still be stale or have unknown coverage; neither becomes candidate-ready evidence.
-    $current = Get-HandoffCandidate $worktreePath
+    $current = Get-ClerkCandidate $worktreePath
     $result.currentCandidate = $current
     if ($record.candidate.state -ne 'observed' -or -not $record.candidate.fingerprint -or $current.state -ne 'observed') {
         $result.reasons = @($record.candidate.reasons) + @($current.reasons)

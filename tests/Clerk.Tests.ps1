@@ -4,13 +4,13 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$tools = Join-Path (Split-Path $PSScriptRoot -Parent) 'tools\handoff'
+$tools = Join-Path (Split-Path $PSScriptRoot -Parent) 'tools\clerk'
 $save = Join-Path $tools 'Save-Checkpoint.ps1'
 $status = Join-Path $tools 'Get-CheckpointStatus.ps1'
 $verify = Join-Path $tools 'Invoke-LocalVerification.ps1'
 $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
 $pwsh = (Get-Process -Id $PID).Path
-$testRoot = Join-Path ([IO.Path]::GetTempPath()) "AgentKit.HandoffTests-$([guid]::NewGuid().ToString('N'))"
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) "AgentKit.ClerkTests-$([guid]::NewGuid().ToString('N'))"
 $passed = 0
 $failures = [Collections.Generic.List[string]]::new()
 
