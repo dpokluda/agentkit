@@ -4,8 +4,9 @@
 
 ## Summary
 
-Use one per-user command directory. Unix commands target the installer checkout through links; Windows uses
-`%LOCALAPPDATA%/Programs/AgentKit/bin` and the user PATH.
+Use one per-user command directory, `~/.local/bin`, on every platform. Ranger is published as a single file and copied there.
+Clerk runs from the installer checkout: through a link to its launcher on Unix, and through command shims that name the checkout by full path on Windows.
+Windows adds the directory to the user PATH if needed.
 Keep the content alias independent, preserve unrelated files, and remove old installer blocks only on explicit clear.
 
 ## Technical Context
@@ -33,7 +34,6 @@ Keep the content alias independent, preserve unrelated files, and remove old ins
 
 ```text
 scripts/Install-AgentKit.ps1
-tools/ranger/ranger
 tools/clerk/clerk
 tests/Install-AgentKit.Tests.ps1
 README.md

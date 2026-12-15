@@ -1,14 +1,18 @@
 <!--
 Sync Impact Report (for review only; remove before committing)
-Version change: 1.0.0 -> 1.1.0 (MINOR: adds a documentation requirement)
-Modified principles: none
+Version change: 1.1.0 -> 1.2.0 (MINOR: materially expands guidance for command-line tools)
+Modified principles: V. Explicit Contracts
+  Adds one shared command-line interface: --help, --version, kebab-case options, --json with a common envelope,
+  and the same exit-code meanings in every tool.
+Modified sections: Scope and Constraints
+  Technology: command-line tools are C# on .NET 10 with System.CommandLine; PowerShell is for setup and glue scripts.
+  Replaces "PowerShell for simple entry points; C# only where durable state, concurrency, or recovery justify it."
 Modified sections: Development Workflow
-  Adds docs/agentic-workflow.md as the design overview and roadmap, and requires updating it
-  when a component's role changes or a roadmap feature starts or completes.
+  Tests stay small for these helper tools: the happy path and the major refusals; setup and glue scripts have no tests.
 Added sections: none
 Removed sections: none
 Templates: no changes required; plan-template.md reads this file at runtime.
-Deferred items: none
+Deferred items: none; feature 007 ported Clerk to C# in the same change.
 -->
 
 # AgentKit Constitution
@@ -68,6 +72,13 @@ Rationale: AgentKit exists to help agents write simple, maintainable code, so it
 Each tool MUST document its contract: commands or parameters, outputs, errors, and exit behavior.
 Machine-readable output and persisted state MUST carry a schema version.
 Command-line tools keep results on stdout and diagnostics on stderr.
+Every command-line tool presents the same interface, so the developer and agents learn it once:
+
+- `--help` and `--version`, with the tool's own commands as subcommands.
+- Lowercase kebab-case options, such as `--state-root`, and no PowerShell-style parameters.
+- `--json` writes exactly one envelope to stdout: `schemaVersion`, `ok`, `data`, `error` with `code` and `message`, and `warnings`.
+- Exit codes mean the same everywhere: 0 completed, 2 invalid input, 3 refused, 4 failed.
+
 A change to a contract or persisted format MUST be deliberate, documented in the tool's README in the same change, and covered by tests.
 Skills teach a tool's contract and when to use it.
 They MUST NOT duplicate the tool's algorithms or describe capabilities the tool does not have.
@@ -90,8 +101,9 @@ Its workflow vocabulary is fixed:
 The following constraints apply to all features:
 
 - **Platform:** Windows on local disks, PowerShell 7, and installed Git. Other platforms are unsupported until they are tested.
-- **Technology:** PowerShell for simple entry points and glue.
-  C# and .NET 10 only where durable state, concurrency, or recovery from interrupted operations justify it.
+- **Technology:** command-line tools are C# on .NET 10 and parse their arguments with System.CommandLine,
+  so every tool gets the same parsing, help, and version behavior. Ranger is the reference.
+  PowerShell is for setup and glue scripts, such as the installer and the Spec Kit helpers, not for tools that agents call.
   A new language, runtime, or third-party dependency MUST be justified in the plan.
 - **Public boundary:** this repository is public.
   Private agents, work-specific content, runtime state, mementos, transcripts, verification evidence, and credentials MUST stay outside it.
@@ -110,6 +122,9 @@ Each feature is a small, reviewable increment that keeps existing behavior worki
 Do not scaffold future components before a demonstrated need.
 
 Tests exercise real behavior through each tool's command or script entry point, using disposable Git repositories and explicit temporary state.
+AgentKit's tools are local helper tools, not production services, so tests stay small:
+the happy path and the major refusals of each command, and nothing that only restates the implementation.
+Setup and glue scripts, such as the installer, have no tests; a `-WhatIf` preview is their check.
 They MUST NOT mock Git or filesystem success, touch the real user profile or live AgentKit installation, or spend model quota.
 A case that cannot run on the current machine is reported as skipped, never as passed.
 
@@ -134,4 +149,4 @@ Versions follow semantic versioning.
 MAJOR removes or redefines a principle, MINOR adds a principle or materially expands guidance, and PATCH clarifies wording.
 Each amendment updates the version and the last amended date.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-14 | **Last Amended**: 2026-12-14
+**Version**: 1.2.0 | **Ratified**: 2026-12-14 | **Last Amended**: 2026-12-15

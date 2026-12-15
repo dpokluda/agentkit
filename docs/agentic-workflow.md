@@ -80,8 +80,9 @@ When the feature ships, mark it done here and keep the tool README current.
 | Ranger inventory: registration, list, inspect | Done |
 | Ranger managed allocation: bounded pool, durable leases, retained release | Done |
 | [Memento handoff record](../specs/001-memento-record/spec.md) | Done: contract in `tools/clerk/memento.schema.json` |
-| [Clerk commands](../specs/002-clerk-commands/spec.md) | Done: `tools/clerk/clerk.ps1` replaces the helper scripts |
+| [Clerk commands](../specs/002-clerk-commands/spec.md) | Done: one `clerk` command replaces the helper scripts |
 | [Ranger slot names and capacity](../specs/003-ranger-slots-and-capacity/spec.md) | Done: slots named `<repo>-<n>`, and `ranger repo set` changes the slot limit |
+| [Clerk on the shared tool interface](../specs/007-clerk-csharp/spec.md) | Done: Clerk rewritten in C# with the same interface as Ranger |
 | Ranger cleanup | Planned; needed before slots can be reused |
 | Chief worker runner | Planned |
 | Instruction improvement | Planned |

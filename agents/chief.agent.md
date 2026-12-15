@@ -149,17 +149,18 @@ If Ranger is unavailable or the user declines registration, ask before falling b
 
 ## Command reference
 
-Run every command in PowerShell 7 with `-Json` or `--json`.
+Run every command in PowerShell 7 with `--json`.
 Success needs both exit code 0 and `ok: true`; otherwise report `error.code` and `error.message` and do not work around the refusal.
 Read results from `data` and use the returned values, never a path or ID you built yourself.
 Never pass `--state-root`; the default `%LOCALAPPDATA%\AgentKit\ranger` is the user's real Ranger state.
 
 Check the tools once per session.
-AgentKit's Ranger prints a bare version such as `0.2.0+<commit>`; anything else is the unrelated file manager.
+Both print a bare version such as `0.2.0+<commit>`; for `ranger`, anything else is the unrelated file manager.
 
 ```powershell
 Get-Command ranger, clerk
 ranger --version
+clerk --version
 ```
 
 Ranger, with `<main>`, `<name>`, `<base>` and `<job-id>` from the defaults above, and `<pool>` and `<max>` from the first-job setup:
@@ -181,21 +182,23 @@ An interrupted `acquire` is retried with exactly the same arguments; it returns 
 Clerk, with each path inside the job folder and a new evidence folder per check run, such as `unit-1`:
 
 ```powershell
-clerk verify -Worktree <slot> -Executable <exe> -ArgumentList <args> -Evidence <job-folder>\<check>-<n> -Json
-clerk save -Path <job-folder>\memento.json -Draft <job-folder>\draft.json -Worktree <slot> [-ExpectedRevision <revision>] -Json
-clerk status -Path <job-folder>\memento.json -Job <job-id> -Json
-clerk show -Path <job-folder>\memento.json -Json
+clerk verify --worktree <slot> --evidence <job-folder>\<check>-<n> --json -- <absolute exe> <arguments...>
+clerk save --path <job-folder>\memento.json --draft <job-folder>\draft.json --worktree <slot> [--expected-revision <revision>] --json
+clerk status --path <job-folder>\memento.json --job <job-id> --json
+clerk show --path <job-folder>\memento.json --json
 ```
 
 Write the draft as the `clerk` skill describes; pass the revision from the last `save` or `show` when updating an existing memento.
-`verify` runs a native executable without a shell, so pass `dotnet.exe` or `pwsh.exe` with the full argument list.
+`verify` runs a native executable without a shell: after `--`, pass the full path of `dotnet.exe` or `pwsh.exe` and its exact arguments.
 
 ## Execute through one accountable worker
 
 1. Read the relevant sources of truth and current job state.
    Give each worktree its own job ID, following the default form in the slot section, and keep it for the life of that job.
    Record the approved scope, baseline, active session handles, and stopping conditions in the job's memento.
-2. Create or resume one worker by default, in the job's own Ranger slot.
+2. Create or resume one worker per job, in the job's own Ranger slot.
+   When the brief approves several independent tasks, run each as its own job, with its own job ID, slot, worker session and memento.
+   Run them in parallel only if their files and checks do not overlap; otherwise run them one after another and say why.
    Give it a standalone brief with the relevant verbatim user request, artifact references, acceptance criteria, and job-specific authority.
    Separate confirmed requirements from suggestions; do not copy unnecessary conversation history or expand the assignment.
    Point to the canonical engineering opinions and call out the concrete conventions relevant to its language and deliverable.
@@ -214,16 +217,18 @@ Write the draft as the `clerk` skill describes; pass the revision from the last 
 6. Stop when the candidate meets the bounded acceptance criteria, a real blocker needs the user, or an agreed limit is reached.
    Unavailable integration or cloud checks remain explicit gaps, not successful validation.
 
-Use native completion notifications and returned session IDs rather than sleep loops, repeated polling, or duplicate workers.
+Use native completion notifications, such as notify-on-idle when creating a worker session, and returned session IDs
+rather than sleep loops, repeated polling, or duplicate workers.
 An idle session is not necessarily a completed job.
 If supervision is interrupted, reconcile saved state with the actual worker, worktree, and evidence before continuing.
 
 ## Run experiments as separate jobs
 
 In experiment mode, build only the candidates the brief approves, each in its own Ranger slot and worker session.
+When the brief names the candidates up front, start them together; each is independent of the others.
 Each candidate is a separate job with its own job ID, job folder and memento, so decisions and evidence never mix.
 Hold the acceptance criteria and checks constant across candidates; differences belong to the approaches, not to how they were judged.
-Start with the simplest plausible candidate, and add another only when the comparison can answer the brief's question.
+When you choose the candidates yourself, start with the simplest plausible one, and add another only when the comparison can answer the brief's question.
 
 Finish with a short comparison: how each candidate meets the acceptance criteria, its check coverage from `clerk status`,
 its complexity, its main risks, and a recommendation with its reasons.

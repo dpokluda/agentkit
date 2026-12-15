@@ -18,13 +18,13 @@ Its workflow components are Chief, which coordinates the work, Ranger, which mai
 ## Repository Map
 
 - `agents/`: agent profiles, including `chief.agent.md`.
-- `skills/`: skills, including `ranger/` and `clerk/`.
+- `skills/`: skills, including `chief/`, `ranger/` and `clerk/`.
 - `instructions/`: `GLOBAL.md`, `OPINIONS.md`, and `VOICE.md`, which the installer links into agent profiles.
 - `tools/ranger/`: the `ranger` CLI (C#, .NET 10).
-- `tools/clerk/`: the `clerk` command (`clerk.ps1`) and the memento schema.
+- `tools/clerk/`: the `clerk` CLI (C#, .NET 10) and the memento schema.
 - `tools/specify/`: scripts that install, check, and update the Specify CLI and this repository's Spec Kit files.
-- `scripts/Install-AgentKit.ps1`: links this content into Copilot and Claude profiles.
-- `tests/`: `Ranger.Tests` (xUnit) and `Clerk.Tests.ps1`.
+- `scripts/Install-AgentKit.ps1`: links this content into Copilot and Claude profiles and installs the tools.
+- `tests/`: `Ranger.Tests` and `Clerk.Tests` (MSTest).
 - `templates/AGENTS.md`: a starter for other repositories, not instructions for this one.
 - `.specify/` and `.github/skills/speckit-*`: Spec Kit files managed by the Specify CLI.
 
@@ -36,36 +36,31 @@ Renames, documentation fixes, and routine corrections do not need a feature spec
 Do not hand-edit Spec Kit's managed files; refresh them with `tools/specify/update-specify.ps1 -Repo`.
 The constitution and the feature folders under `specs/` are authored content and are edited directly.
 
+Every command-line tool, existing or new, follows the constitution's shared interface.
+Write it in C# on .NET 10 with System.CommandLine, under `tools/<name>/`, with MSTest tests under `tests/<Name>.Tests/`.
+Give it `--help`, `--version`, kebab-case options, `--json` with the common envelope, and exit codes 0, 2, 3 and 4.
+Give every tool and agent a skill of the same name that answers `/<name> help`, `/<name> details` and `/<name> usage`:
+a short overview, the full syntax taken live from `--help` (or, for an agent, from its profile), and worked examples in the skill's `usage.md`.
+Those requests only answer; they never run the tool's actions. The `ranger`, `clerk` and `chief` skills are the pattern.
+Use Ranger's `Program.cs` and `Response` type as the pattern rather than inventing another one.
+PowerShell is for setup and glue scripts only, such as `scripts/Install-AgentKit.ps1` and `tools/specify/`.
+
 ## Local Development and Validation
 
-Ranger needs the .NET 10 SDK, installed Git, and PowerShell 7:
+The tools need the .NET 10 SDK and installed Git; Ranger's tests also need PowerShell 7:
 
 ```powershell
 dotnet build .\tools\ranger\Ranger.csproj
 dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj
-```
-
-Clerk needs PowerShell 7 and installed Git:
-
-```powershell
-pwsh -NoProfile -NonInteractive -File .\tests\Clerk.Tests.ps1
-```
-
-Clerk's launch-failure test starts a file that is not a valid executable.
-On some Windows machines this opens an "Unsupported 16-Bit Application" dialog, and the run waits until it is dismissed.
-To avoid the dialog, run the tests with Windows error dialogs suppressed:
-
-```powershell
-pwsh -NoProfile -NonInteractive -Command {
-    Add-Type -Namespace Native -Name Kernel -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
-    [void][Native.Kernel]::SetErrorMode(0x8003)
-    & .\tests\Clerk.Tests.ps1
-    exit $LASTEXITCODE
-}
+dotnet build .\tools\clerk\Clerk.csproj
+dotnet test .\tests\Clerk.Tests\Clerk.Tests.csproj
 ```
 
 ## Testing and Changes
 
+AgentKit's tools are helper tools, not production services.
+Unless the developer asks for more, test only the happy path and the major refusals of each command, and keep tests few and readable.
+Setup and glue scripts, such as `scripts/Install-AgentKit.ps1`, have no tests; validate them with a `-WhatIf` preview.
 Tests use disposable Git repositories and explicit temporary state; they never use the real user profile or the live AgentKit installation.
 Ranger's default state root, `%LOCALAPPDATA%\AgentKit\ranger`, is real user state; pass `--state-root` with a temporary directory for manual experiments.
 Update the tool README, the skill, and `docs/agentic-workflow.md` in the same change when behavior or a component's role changes.

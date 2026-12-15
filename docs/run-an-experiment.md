@@ -13,7 +13,8 @@ You need the following once per machine:
 
 - PowerShell 7, Git, and the .NET 10 SDK.
 - AgentKit installed into your profile with `scripts\Install-AgentKit.ps1`, as described in the [README](../README.md).
-  In a new Copilot session, `chief` should appear in the agent list, and `clerk` and `ranger` in the skills.
+  In a new Copilot session, `chief` should appear in the agent list, and `chief`, `clerk` and `ranger` in the skills.
+  `/chief help`, `/ranger help` and `/clerk help` explain each part; `details` and `usage` instead of `help` give full syntax and examples.
   If `~\agentkit` already points to another checkout, update that checkout or re-link it with `-Force`.
   `-Force` replaces existing links but never real files or folders.
   The installer also builds Ranger and creates `ranger` and `clerk` command entries; Chief calls both by name.
@@ -104,8 +105,8 @@ and anything Chief could not verify. `candidate-ready` means ready for your revi
 Open each worker session in the app to inspect its diff. You can check the record yourself at any time:
 
 ```powershell
-clerk status -Path "$env:LOCALAPPDATA\AgentKit\jobs\agentkit-17-a\memento.json" -Job agentkit-17-a
-clerk show -Path "$env:LOCALAPPDATA\AgentKit\jobs\agentkit-17-a\memento.json"
+clerk status --path "$env:LOCALAPPDATA\AgentKit\jobs\agentkit-17-a\memento.json" --job agentkit-17-a
+clerk show --path "$env:LOCALAPPDATA\AgentKit\jobs\agentkit-17-a\memento.json"
 ranger list --repo <name>
 ```
 

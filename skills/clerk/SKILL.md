@@ -1,11 +1,27 @@
 ---
 name: clerk
-description: Maintain the records with Clerk. Save a compact, evidence-backed memento at each authorized checkpoint or before reset, preserving decisions, verification, blockers, and resume pointers.
+description: Maintain the records with Clerk. Save a compact, evidence-backed memento at each authorized checkpoint or before reset, preserving decisions, verification, blockers, and resume pointers. Answers `/clerk help`, `/clerk details` and `/clerk usage`.
 ---
 
 # Clerk
 
 **Maintains the records.**
+
+## Help requests
+
+When the request is only `help`, `details` or `usage`, answer it and do nothing else: no save, status or verification.
+
+- **help:** Say in two or three sentences what Clerk is for: it saves a job's handoff as a memento, reports whether the handoff
+  and each check still match the code, and runs one approved check while keeping its evidence.
+  Then list the commands, one line each: `save`, `show`, `status` and `verify`.
+  End with: `/clerk details` for full syntax and `/clerk usage` for examples.
+- **details:** Run `clerk --help`, then `clerk <command> --help` for each command, and show the output as it is,
+  because it always matches the installed version.
+  Add the shared conventions: `--json` for one envelope and exit codes 0, 2, 3 and 4, and that `verify` takes its command after `--`.
+  If `clerk` does not resolve, say so and point to the [Clerk README](../../tools/clerk/README.md).
+- **usage:** Show the examples in [usage.md](usage.md), adapted to the current job when one is known.
+
+## Using Clerk
 
 Preserve the minimum current state a fresh session needs to continue safely.
 Use at a meaningful work boundary, consequential decision, blocker, or before ending/resetting an implementation or investigation session.
@@ -97,22 +113,20 @@ When a worker is still running, capture that fact and avoid instructing another 
 
 ## Use the clerk command
 
-Run the `clerk` command from a shell whose PATH includes the AgentKit command bin.
-The installer adds it to the user PATH on Windows; on macOS and Linux, follow its guidance if `~/.local/bin` is absent from PATH.
-The Unix launcher invokes `clerk.ps1` through PowerShell 7.
-Invoke `clerk.ps1` directly in PowerShell on Unix when passing a typed `-ArgumentList` array.
-If `clerk` does not resolve, report it rather than guessing a script path.
+Run the `clerk` command from a shell whose PATH includes `~/.local/bin`, where the installer puts it.
+The installer adds that folder to the user PATH on Windows; on macOS and Linux, follow its guidance if it is absent from PATH.
+If `clerk` does not resolve, report it rather than guessing a path.
 Use private destinations under existing parents outside source checkouts; no destination, job or owner is inferred.
-Pass `-Json` and check both the exit code and the envelope's `ok` and `error.code`.
+Pass `--json` and check both the exit code and the envelope's `ok` and `error.code`.
 
 ```powershell
-clerk verify -Worktree $worktree -Executable $approvedExecutable -ArgumentList $approvedArguments -Evidence $newEvidenceDirectory -Json
-clerk save -Path $mementoPath -Draft $draftPath -Worktree $worktree -Json
-clerk status -Path $mementoPath -Job $jobId -Json
-clerk show -Path $mementoPath -Json
+clerk verify --worktree $worktree --evidence $newEvidenceDirectory --json -- $approvedExecutable @approvedArguments
+clerk save --path $mementoPath --draft $draftPath --worktree $worktree --json
+clerk status --path $mementoPath --job $jobId --json
+clerk show --path $mementoPath --json
 ```
 
-Keep the `revision` that `save` or `show` returns. To update, read the memento, reconcile it, and save with `-ExpectedRevision`.
+Keep the `revision` that `save` or `show` returns. To update, read the memento, reconcile it, and save with `--expected-revision`.
 `stale_revision` or `identity_mismatch` is a refusal to resolve, not permission to overwrite or retry blindly.
 A version 1 checkpoint is never updated; start a new memento at a new location.
 
@@ -121,6 +135,7 @@ Only a `passed` check with `current` coverage verifies the live code. `stale`, `
 A new save never makes an older pass current, and a current handoff does not prove the worker is idle or the work is accepted.
 
 `verify` runs one approved command once, with no shell and no time limit, and keeps its evidence even when it fails.
+Everything after `--` is the command: the executable's absolute path, then its arguments exactly as given.
 A nonzero exit with `verification_unsuccessful` means failed, blocked, stale or unobserved; report it with the evidence path.
 The fingerprint covers Git HEAD, the index and tracked plus non-ignored untracked file bytes, not ignored content or external dependencies.
 Do not run another check, install prerequisites, or change commands without the job's authority.

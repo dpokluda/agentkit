@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Text.Json;
 using AgentKit.Ranger;
-using Xunit;
 
 namespace Ranger.Tests;
 
+[TestClass]
 public sealed class CommandBoundaryTests
 {
-    [Fact]
+    [TestMethod]
     public async Task MissingGitProducesVersionedJsonAndNoStateOrCheckoutWrites()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -16,15 +16,15 @@ public sealed class CommandBoundaryTests
         process.StartInfo.Environment["PATH"] = "";
         process.Start();
         var result = await GitFixture.ReadCliAsync(process);
-        Assert.Equal(4, result.ExitCode);
-        Assert.Equal("cannot_verify", result.ErrorCode);
-        Assert.Equal(1, result.Json.RootElement.GetProperty("schemaVersion").GetInt32());
-        Assert.NotEmpty(result.Stderr);
-        Assert.False(Directory.Exists(fixture.StateRoot));
-        Assert.False(Directory.Exists(fixture.PoolRoot));
+        Assert.AreEqual(4, result.ExitCode);
+        Assert.AreEqual("cannot_verify", result.ErrorCode);
+        Assert.AreEqual(1, result.Json.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.IsNotEmpty(result.Stderr);
+        Assert.IsFalse(Directory.Exists(fixture.StateRoot));
+        Assert.IsFalse(Directory.Exists(fixture.PoolRoot));
     }
 
-    [Fact]
+    [TestMethod]
     public async Task InheritedGitEnvironmentCannotRedirectCloneOrIndexIdentity()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -39,14 +39,14 @@ public sealed class CommandBoundaryTests
         process.StartInfo.Environment["GIT_CONFIG_VALUE_0"] = "true";
         process.Start();
         var result = await GitFixture.ReadCliAsync(process);
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(fixture.Repository, result.Data.GetProperty("repositoryPath").GetString());
-        Assert.False(File.Exists(foreignIndex));
+        Assert.AreEqual(0, result.ExitCode);
+        Assert.AreEqual(fixture.Repository, result.Data.GetProperty("repositoryPath").GetString());
+        Assert.IsFalse(File.Exists(foreignIndex));
     }
 
-    [Theory]
-    [InlineData("catalog")]
-    [InlineData("index")]
+    [TestMethod]
+    [DataRow("catalog")]
+    [DataRow("index")]
     public async Task InaccessibleObservationsStayUnknownRatherThanClean(string inaccessible)
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -60,58 +60,59 @@ public sealed class CommandBoundaryTests
         using (var denied = new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             var list = await fixture.CliAsync("list");
-            Assert.Equal(4, list.ExitCode);
-            Assert.False(list.Json.RootElement.GetProperty("ok").GetBoolean());
-            Assert.NotEmpty(list.Stderr);
-            var primary = Assert.Single(list.Data.GetProperty("workspaces").EnumerateArray(),
-                item => item.GetProperty("isPrimary").GetBoolean());
+            Assert.AreEqual(4, list.ExitCode);
+            Assert.IsFalse(list.Json.RootElement.GetProperty("ok").GetBoolean());
+            Assert.IsNotEmpty(list.Stderr);
+            var primary = Assert.ContainsSingle(item => item.GetProperty("isPrimary").GetBoolean(), list.Data.GetProperty("workspaces").EnumerateArray());
             if (inaccessible == "index")
             {
-                Assert.Equal(JsonValueKind.Null, primary.GetProperty("content").ValueKind);
+                Assert.AreEqual(JsonValueKind.Null, primary.GetProperty("content").ValueKind);
             }
             else
             {
-                Assert.All(list.Data.GetProperty("workspaces").EnumerateArray(),
-                    item => Assert.Equal("unknown", item.GetProperty("ownership").GetString()));
-                Assert.Equal("state_needs_attention", (await fixture.AcquireAsync("second", "task/second")).ErrorCode);
+                foreach (var item in list.Data.GetProperty("workspaces").EnumerateArray())
+                {
+                    Assert.AreEqual("unknown", item.GetProperty("ownership").GetString());
+                }
+                Assert.AreEqual("state_needs_attention", (await fixture.AcquireAsync("second", "task/second")).ErrorCode);
             }
-            Assert.Equal(candidateBefore, WorkspaceTests.Snapshot(candidatePath));
+            Assert.AreSequenceEqual(candidateBefore, WorkspaceTests.Snapshot(candidatePath));
         }
-        Assert.Equal(0, (await fixture.CliAsync("list")).ExitCode);
+        Assert.AreEqual(0, (await fixture.CliAsync("list")).ExitCode);
     }
 
-    [Theory]
-    [InlineData("cleanup")]
-    [InlineData("recycle")]
-    [InlineData("remove")]
+    [TestMethod]
+    [DataRow("cleanup")]
+    [DataRow("recycle")]
+    [DataRow("remove")]
     public async Task DeferredMutationsAreRejectedWithoutCreatingRuntimeState(string command)
     {
         using var fixture = await GitFixture.CreateAsync();
         var before = WorkspaceTests.Snapshot(fixture.Root);
         var result = await fixture.CliAsync(command, "--yes");
-        Assert.Equal(2, result.ExitCode);
-        Assert.Equal("invalid_arguments", result.ErrorCode);
-        Assert.Equal(before, WorkspaceTests.Snapshot(fixture.Root));
-        Assert.False(Directory.Exists(fixture.StateRoot));
+        Assert.AreEqual(2, result.ExitCode);
+        Assert.AreEqual("invalid_arguments", result.ErrorCode);
+        Assert.AreSequenceEqual(before, WorkspaceTests.Snapshot(fixture.Root));
+        Assert.IsFalse(Directory.Exists(fixture.StateRoot));
     }
 
-    [Theory]
-    [InlineData("0")]
-    [InlineData("-1")]
+    [TestMethod]
+    [DataRow("0")]
+    [DataRow("-1")]
     public async Task PoolCapacityMustBeExplicitlyPositive(string capacity)
     {
         using var fixture = await GitFixture.CreateAsync();
         var result = await fixture.CliAsync("repo", "add", "example", "--path", fixture.Repository,
             "--pool-root", fixture.PoolRoot, "--max-slots", capacity);
-        Assert.Equal(2, result.ExitCode);
-        Assert.False(Directory.Exists(fixture.StateRoot));
+        Assert.AreEqual(2, result.ExitCode);
+        Assert.IsFalse(Directory.Exists(fixture.StateRoot));
         var missing = await fixture.CliAsync("repo", "add", "example", "--path", fixture.Repository,
             "--pool-root", fixture.PoolRoot);
-        Assert.Equal(2, missing.ExitCode);
-        Assert.False(Directory.Exists(fixture.StateRoot));
+        Assert.AreEqual(2, missing.ExitCode);
+        Assert.IsFalse(Directory.Exists(fixture.StateRoot));
     }
 
-    [Fact]
+    [TestMethod]
     public async Task HumanOutputIsReadableAndWarningsStayOnStderr()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -121,7 +122,7 @@ public sealed class CommandBoundaryTests
         using var stderr = new StringWriter();
         var exit = await Program.RunAsync(["inspect", allocation.Data.GetProperty("workspaceId").GetString()!,
             "--state-root", fixture.StateRoot], stdout, stderr);
-        Assert.Equal(0, exit);
+        Assert.AreEqual(0, exit);
         Assert.Contains("Lease", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains(fixture.PoolRoot, stdout.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("warning [", stdout.ToString(), StringComparison.Ordinal);
@@ -129,7 +130,7 @@ public sealed class CommandBoundaryTests
         Assert.Contains("cleanup_deferred", stderr.ToString(), StringComparison.Ordinal);
     }
 
-    [Fact]
+    [TestMethod]
     public async Task ContendedMutationLockHasABoundedWaitAndDoesNotAllocate()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -142,9 +143,9 @@ public sealed class CommandBoundaryTests
         {
             result = await fixture.AcquireAsync("contended", "task/contended");
         }
-        Assert.Equal(3, result.ExitCode);
-        Assert.Equal("state_busy", result.ErrorCode);
-        Assert.InRange(timer.Elapsed, TimeSpan.FromSeconds(9), TimeSpan.FromSeconds(20));
-        Assert.Equal(before, WorkspaceTests.Snapshot(fixture.Root));
+        Assert.AreEqual(3, result.ExitCode);
+        Assert.AreEqual("state_busy", result.ErrorCode);
+        Assert.IsInRange(TimeSpan.FromSeconds(9), TimeSpan.FromSeconds(20), timer.Elapsed);
+        Assert.AreSequenceEqual(before, WorkspaceTests.Snapshot(fixture.Root));
     }
 }

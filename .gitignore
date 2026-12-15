@@ -2,3 +2,7 @@
 /tools/ranger/obj/
 /tests/Ranger.Tests/bin/
 /tests/Ranger.Tests/obj/
+/tools/clerk/bin/
+/tools/clerk/obj/
+/tests/Clerk.Tests/bin/
+/tests/Clerk.Tests/obj/

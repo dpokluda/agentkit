@@ -84,13 +84,18 @@ An explicit relative `-ContentRoot` is resolved against the caller before the sc
 The name describes its purpose: configuring local agent profiles with links to the authoring source.
 It does not configure models, MCP registrations, credentials, or tool permissions, or install Git, PowerShell, or the .NET SDK.
 When `-HomeRoot` is your own home on Windows, macOS, or Linux, the installer also sets up the tools so they can be found by name.
-It publishes Ranger to `tools/ranger/bin/publish` with the .NET 10 SDK.
-On Windows, command shims go in `%LOCALAPPDATA%\Programs\AgentKit\bin`, which the installer adds to the user PATH if needed.
+Commands go in `~/.local/bin` on every platform, the per-user command folder that other tools such as uv also use.
+Ranger and Clerk are built with the .NET 10 SDK as single files for the current platform and copied there as `ranger` and `clerk`
+(`ranger.exe` and `clerk.exe` on Windows).
+Every install rebuilds and copies them again, so rerun the installer after changing a tool's source.
+Launchers and links from earlier installs are replaced.
+On Windows, the installer adds the folder to the user PATH if needed.
 Restart existing terminals and apps to pick up a changed Windows PATH.
-On macOS and Linux, command links go in `~/.local/bin`, without changing any shell profiles.
+`-Clear` removes the installer's own commands, and removes the folder from PATH only if the installer added it and no other commands remain in it.
+On macOS and Linux, no shell profiles are changed.
 That directory is not guaranteed to be on PATH: if it is missing, the installer prints commands for Bash/Zsh, Fish, and PowerShell.
 Those commands change the current session; add the appropriate command to your shell configuration if you want it to persist.
-The links and shims invoke tools from the installer checkout, not from `-ContentRoot` or `~/agentkit`, so keep that checkout in a stable location.
+The tools are built from the installer checkout, not `-ContentRoot` or `~/agentkit`.
 An isolated `-HomeRoot` never builds tools, installs commands, or changes PATH.
 Ranger's workspace operations still support Windows only; having its command on PATH on macOS or Linux does not add runtime support there.
 The installer prints each step it completes and a summary; `-WhatIf` lists the planned steps instead.
@@ -166,8 +171,7 @@ A regular file or directory at a link location still stops the script, with or w
 Linked or non-directory profile parents are also rejected rather than traversed.
 Existing files and directories are never overwritten, moved, or automatically replaced.
 Command entries have stricter ownership checks: an unrecorded or changed entry is never replaced, even with `-Force`.
-The installer records command ownership in `~/.local/share/agentkit/command-install.json` on Unix
-or `%LOCALAPPDATA%\Programs\AgentKit\command-install.json` on Windows.
+The installer records command ownership in `~/.local/share/agentkit/command-install.json` on every platform.
 
 `-WhatIf` runs preflight and previews the links without creating files or profile folders.
 `-Force -WhatIf` also lists which existing links would be replaced and where they point now.
@@ -239,6 +243,7 @@ Deliverable: a review-ready worktree, with evidence and an honest continuation p
 
 The companion `ranger` skill inventories worktrees, distinguishes lifecycle ownership, and preserves allocated candidates.
 The `clerk` and `instruction-review` skills preserve authorized execution state and propose evidence-backed improvements.
+The `chief`, `ranger` and `clerk` skills also answer `help`, `details` and `usage`, such as `/chief help` or `/ranger usage`, without doing any work.
 Use real returned paths and IDs, report missing or stale evidence, and keep proposed instruction edits separate from approved policy.
 These skills do not create a second task tracker or automatically change standing policy.
 An existing spec is not authorization to implement it, and an experiment is not acceptance of its design.
@@ -267,7 +272,13 @@ The Ranger tests additionally require PowerShell 7.
 Packing creates `AgentKit.Ranger`; it does not install the tool.
 Use the tool README for installation, CLI/JSON examples, exit codes, and limitations.
 
-[Clerk](tools/clerk/README.md) is one PowerShell 7 script, `tools/clerk/clerk.ps1`, with four commands.
+[Clerk](tools/clerk/README.md) is a .NET 10 command-line tool with four commands, built and tested the same way:
+
+```powershell
+dotnet test .\tests\Clerk.Tests\Clerk.Tests.csproj
+dotnet run --project .\tools\clerk\Clerk.csproj -- --help
+```
+
 `clerk save` turns a draft into a validated memento, reading each check's result from its evidence file.
 `clerk show` reads a memento without the worktree, and `clerk status` reports whether the handoff and each check still cover the live code.
 `clerk verify` runs one approved native command once and keeps its exit code, separate output logs and code fingerprints.

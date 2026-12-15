@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Text.Json;
 using AgentKit.Ranger;
-using Xunit;
 
 namespace Ranger.Tests;
 
+[TestClass]
 public sealed class WorkspaceTests
 {
-    [Fact]
+    [TestMethod]
     public async Task InventoryIncludesExternalWorktreesAndDoesNotWriteGitOrState()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -21,27 +21,27 @@ public sealed class WorkspaceTests
 
         var listed = await fixture.CliAsync("list", "--repo", "example");
 
-        Assert.Equal(0, listed.ExitCode);
+        Assert.AreEqual(0, listed.ExitCode);
         var workspaces = listed.Data.GetProperty("workspaces").EnumerateArray().ToArray();
-        Assert.Equal(2, workspaces.Length);
-        Assert.Single(workspaces, item => item.GetProperty("isPrimary").GetBoolean());
-        var manual = Assert.Single(workspaces, item => item.GetProperty("path").GetString() == external);
-        Assert.Equal("external", manual.GetProperty("ownership").GetString());
-        Assert.Equal("unknown", manual.GetProperty("manager").GetString());
-        Assert.Equal(JsonValueKind.Null, manual.GetProperty("task").ValueKind);
-        Assert.Equal("unknown", manual.GetProperty("activity").GetString());
-        Assert.True(manual.GetProperty("content").GetProperty("trackedChanges").GetInt32() > 0);
-        Assert.True(manual.GetProperty("content").GetProperty("untrackedEntries").GetInt32() > 0);
-        Assert.True(manual.GetProperty("content").GetProperty("ignoredEntries").GetInt32() > 0);
+        Assert.AreEqual(2, workspaces.Length);
+        Assert.ContainsSingle(item => item.GetProperty("isPrimary").GetBoolean(), workspaces);
+        var manual = Assert.ContainsSingle(item => item.GetProperty("path").GetString() == external, workspaces);
+        Assert.AreEqual("external", manual.GetProperty("ownership").GetString());
+        Assert.AreEqual("unknown", manual.GetProperty("manager").GetString());
+        Assert.AreEqual(JsonValueKind.Null, manual.GetProperty("task").ValueKind);
+        Assert.AreEqual("unknown", manual.GetProperty("activity").GetString());
+        Assert.IsTrue(manual.GetProperty("content").GetProperty("trackedChanges").GetInt32() > 0);
+        Assert.IsTrue(manual.GetProperty("content").GetProperty("untrackedEntries").GetInt32() > 0);
+        Assert.IsTrue(manual.GetProperty("content").GetProperty("ignoredEntries").GetInt32() > 0);
 
         var inspected = await fixture.CliAsync("inspect", manual.GetProperty("workspaceId").GetString()!);
-        Assert.Equal(0, inspected.ExitCode);
-        Assert.Equal(external, inspected.Data.GetProperty("path").GetString());
-        Assert.Equal(0, (await fixture.CliAsync("doctor")).ExitCode);
-        Assert.Equal(before, Snapshot(fixture.StateRoot, Path.Combine(fixture.Repository, ".git")));
+        Assert.AreEqual(0, inspected.ExitCode);
+        Assert.AreEqual(external, inspected.Data.GetProperty("path").GetString());
+        Assert.AreEqual(0, (await fixture.CliAsync("doctor")).ExitCode);
+        Assert.AreSequenceEqual(before, Snapshot(fixture.StateRoot, Path.Combine(fixture.Repository, ".git")));
     }
 
-    [Fact]
+    [TestMethod]
     public async Task SlotsAreNamedAfterTheRepositoryAndDeviceNamesAreRefused()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -50,55 +50,55 @@ public sealed class WorkspaceTests
         var first = await fixture.AcquireAsync("request-1", "task/one");
         var second = await fixture.AcquireAsync("request-2", "task/two");
 
-        Assert.Equal(Path.Combine(fixture.PoolRoot, "example-1"), first.Data.GetProperty("path").GetString());
-        Assert.Equal(Path.Combine(fixture.PoolRoot, "example-2"), second.Data.GetProperty("path").GetString());
+        Assert.AreEqual(Path.Combine(fixture.PoolRoot, "example-1"), first.Data.GetProperty("path").GetString());
+        Assert.AreEqual(Path.Combine(fixture.PoolRoot, "example-2"), second.Data.GetProperty("path").GetString());
         var device = await fixture.CliAsync("repo", "add", "nul", "--path", fixture.Repository,
             "--pool-root", Path.Combine(fixture.Root, "device pool"), "--max-slots", "1");
-        Assert.Equal("invalid_arguments", device.ErrorCode);
+        Assert.AreEqual("invalid_arguments", device.ErrorCode);
     }
 
-    [Fact]
+    [TestMethod]
     public async Task AcquisitionIsIdempotentAndReleaseRetainsEveryKindOfContentAndCapacity()
     {
         using var fixture = await GitFixture.CreateAsync();
         await fixture.RegisterAsync(maxSlots: 1);
         var acquired = await fixture.AcquireAsync("request-1", "task/one");
-        Assert.Equal(0, acquired.ExitCode);
+        Assert.AreEqual(0, acquired.ExitCode);
         var workspace = acquired.Data.GetProperty("workspaceId").GetString()!;
         var path = acquired.Data.GetProperty("path").GetString()!;
         var lease = acquired.Data.GetProperty("leaseId").GetString()!;
-        Assert.Equal("leased", acquired.Data.GetProperty("state").GetString());
-        Assert.Equal(await fixture.GitAsync("rev-parse", "main"), acquired.Data.GetProperty("baseCommit").GetString());
+        Assert.AreEqual("leased", acquired.Data.GetProperty("state").GetString());
+        Assert.AreEqual(await fixture.GitAsync("rev-parse", "main"), acquired.Data.GetProperty("baseCommit").GetString());
 
         await File.AppendAllTextAsync(Path.Combine(path, "tracked.txt"), "candidate");
         await File.WriteAllTextAsync(Path.Combine(path, "untracked.txt"), "candidate");
         await File.WriteAllTextAsync(Path.Combine(path, "ignored.tmp"), "candidate");
         var contents = Snapshot(path);
         var retry = await fixture.AcquireAsync("request-1", "task/one");
-        Assert.Equal(0, retry.ExitCode);
-        Assert.Equal(workspace, retry.Data.GetProperty("workspaceId").GetString());
-        Assert.Equal(lease, retry.Data.GetProperty("leaseId").GetString());
-        Assert.True(retry.Data.GetProperty("replayed").GetBoolean());
+        Assert.AreEqual(0, retry.ExitCode);
+        Assert.AreEqual(workspace, retry.Data.GetProperty("workspaceId").GetString());
+        Assert.AreEqual(lease, retry.Data.GetProperty("leaseId").GetString());
+        Assert.IsTrue(retry.Data.GetProperty("replayed").GetBoolean());
         await fixture.RegisterAsync(maxSlots: 1);
         var conflict = await fixture.AcquireAsync("request-1", "task/different");
-        Assert.Equal("idempotency_conflict", conflict.ErrorCode);
+        Assert.AreEqual("idempotency_conflict", conflict.ErrorCode);
 
         var stale = await fixture.CliAsync("release", workspace, "--lease", "wrong", "--outcome", "candidate-ready");
-        Assert.Equal("stale_lease", stale.ErrorCode);
+        Assert.AreEqual("stale_lease", stale.ErrorCode);
         var released = await fixture.CliAsync("release", workspace, "--lease", lease, "--outcome", "candidate-ready",
             "--checkpoint", Path.Combine(fixture.Root, "missing checkpoint.md"));
-        Assert.Equal(0, released.ExitCode);
-        Assert.Equal("retained", released.Data.GetProperty("state").GetString());
-        Assert.Equal(contents, Snapshot(path));
+        Assert.AreEqual(0, released.ExitCode);
+        Assert.AreEqual("retained", released.Data.GetProperty("state").GetString());
+        Assert.AreSequenceEqual(contents, Snapshot(path));
         var exhausted = await fixture.AcquireAsync("request-2", "task/two");
-        Assert.Equal(3, exhausted.ExitCode);
-        Assert.Equal("pool_exhausted", exhausted.ErrorCode);
-        Assert.Equal(contents, Snapshot(path));
+        Assert.AreEqual(3, exhausted.ExitCode);
+        Assert.AreEqual("pool_exhausted", exhausted.ErrorCode);
+        Assert.AreSequenceEqual(contents, Snapshot(path));
         var retryAfterRelease = await fixture.AcquireAsync("request-1", "task/one");
-        Assert.Equal("retained", retryAfterRelease.Data.GetProperty("state").GetString());
+        Assert.AreEqual("retained", retryAfterRelease.Data.GetProperty("state").GetString());
     }
 
-    [Fact]
+    [TestMethod]
     public async Task ConcurrentAllocationsCannotExceedCapacityOrShareLease()
     {
         using var fixture = await GitFixture.CreateAsync();
@@ -106,32 +106,34 @@ public sealed class WorkspaceTests
         var results = await Task.WhenAll(Enumerable.Range(0, 6)
             .Select(index => fixture.AcquireAsync($"request-{index}", $"task/{index}")));
         var successful = results.Where(result => result.ExitCode == 0).ToArray();
-        Assert.Equal(2, successful.Length);
-        Assert.Equal(2, successful.Select(result => result.Data.GetProperty("path").GetString()).Distinct().Count());
-        Assert.Equal(2, successful.Select(result => result.Data.GetProperty("leaseId").GetString()).Distinct().Count());
-        Assert.All(results.Where(result => result.ExitCode != 0),
-            result => Assert.Equal("pool_exhausted", result.ErrorCode));
-        Assert.Equal(3, (await fixture.GitAsync("worktree", "list", "--porcelain"))
+        Assert.AreEqual(2, successful.Length);
+        Assert.AreEqual(2, successful.Select(result => result.Data.GetProperty("path").GetString()).Distinct().Count());
+        Assert.AreEqual(2, successful.Select(result => result.Data.GetProperty("leaseId").GetString()).Distinct().Count());
+        foreach (var result in results.Where(result => result.ExitCode != 0))
+        {
+            Assert.AreEqual("pool_exhausted", result.ErrorCode);
+        }
+        Assert.AreEqual(3, (await fixture.GitAsync("worktree", "list", "--porcelain"))
             .Split("worktree ", StringSplitOptions.None).Length - 1);
     }
 
-    [Fact]
+    [TestMethod]
     public async Task InvalidInputAndMissingRefsDoNotAllocate()
     {
         using var fixture = await GitFixture.CreateAsync();
         await fixture.RegisterAsync();
         var missing = await fixture.AcquireAsync("missing", "task/missing", baseRef: "origin/does-not-exist");
-        Assert.Equal("invalid_ref", missing.ErrorCode);
+        Assert.AreEqual("invalid_ref", missing.ErrorCode);
         var badBranch = await fixture.AcquireAsync("bad", "bad..branch");
-        Assert.Equal(2, badBranch.ExitCode);
+        Assert.AreEqual(2, badBranch.ExitCode);
         var existing = await fixture.AcquireAsync("exists", "main");
-        Assert.Equal("branch_exists", existing.ErrorCode);
-        Assert.Empty(Directory.GetDirectories(fixture.PoolRoot));
-        Assert.Single((await fixture.CliAsync("list")).Data.GetProperty("workspaces").EnumerateArray());
+        Assert.AreEqual("branch_exists", existing.ErrorCode);
+        Assert.IsEmpty(Directory.GetDirectories(fixture.PoolRoot));
+        Assert.ContainsSingle((await fixture.CliAsync("list")).Data.GetProperty("workspaces").EnumerateArray());
         var syntax = await fixture.CliAsync("acquire", "--repo", "example");
-        Assert.Equal(2, syntax.ExitCode);
-        Assert.Equal("invalid_arguments", syntax.ErrorCode);
-        Assert.NotEmpty(syntax.Stderr);
+        Assert.AreEqual(2, syntax.ExitCode);
+        Assert.AreEqual("invalid_arguments", syntax.ErrorCode);
+        Assert.IsNotEmpty(syntax.Stderr);
     }
 
     internal static string[] Snapshot(params string[] roots)
@@ -179,7 +181,7 @@ internal sealed class GitFixture : IDisposable
     {
         var result = await CliAsync("repo", "add", "example", "--path", path ?? Repository,
             "--pool-root", PoolRoot, "--max-slots", maxSlots.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+        Assert.IsTrue(result.ExitCode == 0, result.Stdout + result.Stderr);
     }
 
     internal Task<CliOutput> AcquireAsync(string request, string branch, string baseRef = "main")
@@ -288,7 +290,7 @@ internal sealed class GitFixture : IDisposable
             throw;
         }
         var output = await stdout;
-        Assert.True(process.ExitCode == 0, $"{string.Join(' ', arguments)}: {await stderr}");
+        Assert.IsTrue(process.ExitCode == 0, $"{string.Join(' ', arguments)}: {await stderr}");
         return output.TrimEnd('\r', '\n');
     }
 

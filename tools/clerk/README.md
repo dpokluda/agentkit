@@ -3,27 +3,24 @@
 **Maintains the records.**
 
 `clerk` saves a job's memento, reads it back, reports whether it and its checks still apply to the code, and runs one approved local check.
-It is one PowerShell 7 script, `clerk.ps1`, with four commands: `save`, `show`, `status` and `verify`.
+It is a .NET 10 command-line tool with four commands: `save`, `show`, `status` and `verify`.
+It follows the shared AgentKit tool interface: `--help`, `--version`, kebab-case options, `--json` and exit codes 0, 2, 3 and 4.
 It does not discover tasks, launch workers, trigger checkpoints automatically, install anything or authorize publication.
 Use it only with a trusted checkout and the job's approved paths, command and side effects.
-The tested platform is Windows with installed Git and PowerShell 7.
+The tested platform is Windows with installed Git.
 
-`scripts/Install-AgentKit.ps1` creates command shims in `%LOCALAPPDATA%\Programs\AgentKit\bin` on Windows
-or links in `~/.local/bin` on macOS and Linux.
+`scripts/Install-AgentKit.ps1` builds Clerk as a single file and copies it to `~/.local/bin/clerk` (`clerk.exe` on Windows),
+which uses the installed .NET 10 runtime.
 Windows adds the bin to the user PATH if needed; on Unix, follow the installer's guidance if the bin is not on PATH.
-The commands use the installer checkout, not the selected agent content root.
-The Unix launcher invokes `clerk.ps1` through PowerShell 7.
-For a typed PowerShell `-ArgumentList` array on Unix, invoke `clerk.ps1` directly in PowerShell instead of the native launcher.
-You can also call `tools/clerk/clerk.ps1` by its full path.
-`Get-Help .\tools\clerk\clerk.ps1 -Full` shows every parameter.
+From the checkout, `dotnet run --project .\tools\clerk\Clerk.csproj -- --help` shows every command and option.
 
 ## Commands
 
 ```text
-clerk save   -Path <memento.json> -Draft <draft.json> -Worktree <dir> [-ExpectedRevision <sha256>] [-Json]
-clerk show   -Path <memento.json> [-Json]
-clerk status -Path <memento.json> -Job <jobId> [-Json]
-clerk verify -Worktree <dir> -Executable <absolute .exe> [-ArgumentList <string[]>] -Evidence <new dir> [-Json]
+clerk save   --path <memento.json> --draft <draft.json> --worktree <dir> [--expected-revision <sha256>] [--json]
+clerk show   --path <memento.json> [--json]
+clerk status --path <memento.json> --job <job-id> [--json]
+clerk verify --worktree <dir> --evidence <new dir> [--json] -- <absolute executable> [arguments...]
 ```
 
 Paths may be relative; they are resolved before use.
@@ -46,10 +43,10 @@ Each entry in `checks` is one of:
 - `{ "source": "not-run" }`, `{ "source": "reported-only", "reporter": "...", "claim": "..." }` or `{ "source": "missing", "reason": "..." }`.
 
 Clerk validates the complete memento against `memento.schema.json` before writing; a failure is `invalid_draft` and nothing is written.
-To update, pass the revision you last read as `-ExpectedRevision`. The job ID, owner and worktree must stay the same.
+To update, pass the revision you last read as `--expected-revision`. The job ID, owner and worktree must stay the same.
 An outdated revision is `stale_revision`. A version 1 checkpoint or an unrelated file at the path is never replaced.
 
-The save takes a cooperating-writer lock at `<Path>.lock`, writes a flushed temporary file, replaces the memento and reads it back.
+The save takes a cooperating-writer lock at `<path>.lock`, writes a flushed temporary file, replaces the memento and reads it back.
 A failed replacement leaves the previous memento intact (`write_failed`). A failed readback is `persistence_unverified`, not a save.
 The lock coordinates Clerk, not other editors; stop other writers first.
 The result includes the memento's path, its new revision, the save time and the observed code state.
@@ -78,7 +75,8 @@ A new save does not refresh old evidence: after the code changes, a pass recorde
 
 ### verify
 
-`verify` runs one approved native executable once, in the worktree, with the exact argument array and no shell.
+`verify` runs one approved native executable once, in the worktree, with the exact arguments given after `--` and no shell.
+Arguments are never expanded or reinterpreted, including ones that start with dashes or `@`.
 On Windows the executable must be an `.exe` or `.com`; run scripts through their approved interpreter, such as `pwsh.exe -File`.
 It writes `stdout.log`, `stderr.log` and `verification.json` (schema version 1) to a new evidence directory, draining both streams concurrently.
 Preflight failures run nothing and create no evidence; an existing evidence directory is refused with `evidence_exists`.
@@ -94,8 +92,8 @@ Avoid secrets in arguments or output, because both are kept in the evidence dire
 
 ## Output and exit codes
 
-Without `-Json`, results go to stdout as readable text, and warnings and errors go to stderr.
-With `-Json`, stdout carries exactly one envelope, and errors and warnings appear only inside it:
+Without `--json`, results go to stdout as readable text, and warnings and errors go to stderr.
+With `--json`, stdout carries exactly one envelope, and errors and warnings appear only inside it:
 
 ```json
 { "schemaVersion": 1, "ok": true, "data": { }, "error": null, "warnings": [] }
@@ -111,7 +109,7 @@ With `-Json`, stdout carries exactly one envelope, and errors and warnings appea
 Error codes: `invalid_arguments`, `invalid_draft`, `clerk_owned_field`, `unsafe_destination`, `stale_revision`, `identity_mismatch`,
 `legacy_checkpoint`, `unsupported_record`, `record_missing`, `foreign_evidence`, `evidence_exists`, `write_failed`,
 `persistence_unverified`, `verification_unsuccessful` and `operation_failed`. Tolerate new warning codes within schema version 1.
-PowerShell itself rejects unknown parameters before Clerk runs, without the envelope.
+Unknown commands or options and missing required options are `invalid_arguments`, inside the envelope when `--json` is given.
 
 ## Candidate coverage and limits
 
@@ -157,19 +155,14 @@ The schema rejects unknown properties, so a misspelled field fails validation in
 Timestamps are UTC, ending in `Z` or `+00:00`.
 Schema validation proves the record's shape, not that a check ran, a worker stopped or the evidence still exists.
 
-Version 1 checkpoints, written by the helper scripts this command replaced, can still be read with `show`. They are never updated or converted.
+Version 1 checkpoints, written by the helper scripts that preceded Clerk, can still be read with `show`. They are never updated or converted.
 
-## Focused regression harness
+## Tests
 
 ```powershell
-pwsh -NoProfile -NonInteractive -File .\tests\Clerk.Tests.ps1
+dotnet test .\tests\Clerk.Tests\Clerk.Tests.csproj
 ```
 
-See `AGENTS.md` for the variant that suppresses a Windows error dialog during the launch-failure case.
-The harness downloads no packages and uses only disposable Git repositories and temporary private destinations.
-It covers saving and reading a memento without its checkout, refused updates and caller-written results, legacy checkpoints,
-the A-to-B case where a new note must not make an old pass current, wrong-job and unsupported records,
-code observation across tracked, staged, untracked, ignored and unsupported content, write failures, unsafe and linked destinations,
-and `verify` with passing, failing, blocked, code-changing and large-output commands.
-Light memento schema cases cover the record's shape.
-Temporary fixtures are removed without traversing linked targets.
+The MSTest tests run the built `clerk` command against disposable Git repositories and temporary private folders.
+They cover the happy path and the major refusals: the shared interface, a save, show and status round trip, a stale handoff after an edit,
+refused stale revisions, Clerk-owned fields and in-checkout destinations, and `verify` with a passing and a failing command.

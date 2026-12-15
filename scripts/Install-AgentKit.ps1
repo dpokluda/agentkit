@@ -14,13 +14,14 @@ Clear and Force cannot be combined. Linked profile parents are rejected in eithe
 Later link-creation errors stop the script; earlier links remain because there is no rollback.
 WhatIf previews link creation and replacement without changing files or creating profile folders.
 
-When HomeRoot is the current user's home, the installer also sets up the tools in this checkout.
-It publishes Ranger to tools\ranger\bin\publish. On Windows, commands go in
-%LOCALAPPDATA%\Programs\AgentKit\bin and that directory is added to the user PATH.
-On macOS and Linux, commands are linked in ~/.local/bin. If that directory is not on PATH,
-the installer prints instructions; it does not add shell startup blocks.
-Clear removes verified installer-owned command entries and Unix legacy PATH blocks, leaving the
-published Ranger in place. Legacy Windows checkout PATH entries require manual review.
+When HomeRoot is the current user's home, the installer also sets up the tools, using ~/.local/bin, the per-user
+command folder that other tools such as uv also use. It builds Ranger and Clerk as single files for this platform
+and copies them there as `ranger` and `clerk`. On Windows the installer adds the folder to the user PATH if needed;
+on macOS and Linux it prints instructions if the folder is not on PATH and does not edit shell startup files.
+The install record keeps each copy's hash, so Clear removes only the installer's own commands, along with
+Unix legacy PATH blocks, and leaves the build output in place. Launchers and links from earlier installs are
+replaced. On Windows Clear removes ~/.local/bin from PATH only if the installer added it and the folder is now empty.
+Legacy Windows checkout PATH entries require manual review.
 An isolated HomeRoot never builds tools or changes PATH.
 Ranger's workspace operations remain Windows-only; making the command available on Unix does not
 add support for those operations.
@@ -234,13 +235,30 @@ function Get-CommandRecord([string]$Path) {
     } catch {
         throw "Command installation record '$Path' is invalid: $($_.Exception.Message)"
     }
-    if ($record -isnot [System.Collections.IDictionary] -or $record.Count -ne 3 -or
+    $hashKeys = @('rangerSha256', 'clerkSha256')
+    $extraKeys = @($record.Keys | Where-Object { $_ -notin @('schemaVersion', 'checkout', 'pathAdded') })
+    if ($record -isnot [System.Collections.IDictionary] -or
         -not $record.Contains('schemaVersion') -or -not $record.Contains('checkout') -or -not $record.Contains('pathAdded') -or
         $record.schemaVersion -ne 1 -or $record.checkout -isnot [string] -or
-        -not [IO.Path]::IsPathFullyQualified($record.checkout) -or $record.pathAdded -isnot [bool]) {
+        -not [IO.Path]::IsPathFullyQualified($record.checkout) -or $record.pathAdded -isnot [bool] -or
+        @($extraKeys | Where-Object { $_ -notin $hashKeys -or $record[$_] -isnot [string] -or $record[$_] -notmatch '^[0-9A-F]{64}$' }).Count) {
         throw "Command installation record '$Path' has an unsupported format."
     }
     return $record
+}
+
+# Tools are copied into the shared command folder; only a file whose hash matches the record is the installer's own.
+# Earlier installs linked a checkout launcher on Unix instead, and that link is owned too.
+function Test-OwnedTool($Item, $Record, [string]$HashKey, [string]$OldLink) {
+    if ($null -eq $Item -or $null -eq $Record) { return $false }
+    if ($OldLink -and (Test-ExpectedLink $Item $OldLink)) { return $true }
+    if ($Item.PSIsContainer -or (Test-Link $Item) -or -not $Record.Contains($HashKey)) { return $false }
+    return (Get-FileHash -LiteralPath $Item.FullName -Algorithm SHA256).Hash -eq $Record[$HashKey]
+}
+
+function Save-CommandRecord([string]$Path, $Record) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Path $Path -Parent))
+    [IO.File]::WriteAllText($Path, ($Record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 }
 
 function Test-ExpectedLink($Item, [string]$Target) {
@@ -266,12 +284,25 @@ function Write-Step([string]$Message) {
     Write-Host "  $Message"
 }
 
-# Publishes into a fixed, Git-ignored folder rather than installing a .NET tool, because a rebuilt Ranger keeps
-# its version and a same-version tool install can reuse a stale cached package.
-function Publish-Ranger([string]$Project, [string]$Destination) {
-    $output = & dotnet publish $Project --configuration Release --output $Destination --nologo 2>&1
+# Earlier installs ran Clerk's PowerShell script through these Windows shims. Their exact text identifies them
+# as the installer's own files, so an upgrade or Clear can remove them.
+function Get-LegacyClerkShims([string]$Checkout) {
+    $clerk = Join-Path $Checkout 'tools\clerk\clerk.ps1'
+    return [ordered]@{
+        'clerk.cmd' = (@('@echo off', 'rem AgentKit command shim v2', "pwsh -NoLogo -NoProfile -File `"$clerk`" %*", 'exit /b %errorlevel%') -join "`r`n") + "`r`n"
+        'clerk.ps1' = (@('# AgentKit command shim v2', "& '$($clerk.Replace("'", "''"))' @args", 'exit $LASTEXITCODE') -join "`r`n") + "`r`n"
+    }
+}
+
+# Builds a tool as one file for this platform, so a copy in the shared command folder runs on its own
+# with the installed .NET runtime. A .NET tool package is avoided because a rebuild keeps its version,
+# and a same-version tool install can reuse a stale cached package.
+function Publish-Tool($Tool) {
+    $runtime = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+    $output = & dotnet publish $Tool.Project --configuration Release --runtime $runtime --self-contained false `
+        -p:PublishSingleFile=true --output $Tool.Output --nologo 2>&1
     if ($LASTEXITCODE -ne 0) {
-        throw "Building Ranger failed with exit code $LASTEXITCODE. A running ranger locks its files. No links were created.`n$($output -join "`n")"
+        throw "Building $($Tool.Title) failed with exit code $LASTEXITCODE. No links were created.`n$($output -join "`n")"
     }
 }
 
@@ -283,10 +314,21 @@ if (-not (Test-Path -LiteralPath $homePath -PathType Container)) {
 }
 
 # Tools come from the checkout that runs the installer, even when ContentRoot is a separate composition without tools.
-$clerkFolder = Join-Path $checkoutRoot 'tools\clerk'
-$rangerRoot = Join-Path $checkoutRoot 'tools\ranger'
-$rangerProject = Join-Path $rangerRoot 'Ranger.csproj'
-$rangerFolder = Join-Path $rangerRoot 'bin\publish'
+$executableSuffix = if ($IsWindows) { '.exe' } else { '' }
+$tools = foreach ($tool in @(@{ Name = 'ranger'; Title = 'Ranger' }, @{ Name = 'clerk'; Title = 'Clerk' })) {
+    $toolRoot = Join-Path $checkoutRoot "tools/$($tool.Name)"
+    $output = Join-Path $toolRoot 'bin/publish'
+    [pscustomobject]@{
+        Name = $tool.Name
+        Title = $tool.Title
+        Project = Join-Path $toolRoot "$($tool.Title).csproj"
+        Output = $output
+        Built = Join-Path $output "$($tool.Title)$executableSuffix"
+        HashKey = "$($tool.Name)Sha256"
+        Command = $null
+        OldLink = $null
+    }
+}
 $isUnix = $IsMacOS -or $IsLinux
 $currentHomePath = (Resolve-Path -LiteralPath $HOME -ErrorAction Stop).ProviderPath
 $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
@@ -294,33 +336,29 @@ $homePathForComparison = $homePath.TrimEnd([IO.Path]::DirectorySeparatorChar, [I
 $currentHomeForComparison = $currentHomePath.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
 $isCurrentHome = [string]::Equals($homePathForComparison, $currentHomeForComparison, $pathComparison)
 $installTools = ($IsWindows -or $isUnix) -and $isCurrentHome
-$legacyToolFolders = @($clerkFolder, $rangerFolder)
+$legacyToolFolders = @((Join-Path $checkoutRoot 'tools\clerk'), (Join-Path $checkoutRoot 'tools\ranger\bin\publish'))
 $commandBin = $null
 $recordPath = $null
 $record = $null
-$commandLinks = @{}
-$windowsShims = [ordered]@{
-    'ranger.cmd' = (@('@echo off', 'rem AgentKit command shim v1', '"%~dp0checkout\tools\ranger\bin\publish\Ranger.exe" %*', 'exit /b %errorlevel%') -join "`r`n") + "`r`n"
-    'clerk.cmd' = (@('@echo off', 'rem AgentKit command shim v1', 'pwsh -NoLogo -NoProfile -File "%~dp0checkout\tools\clerk\clerk.ps1" %*', 'exit /b %errorlevel%') -join "`r`n") + "`r`n"
-    'clerk.ps1' = (@('# AgentKit command shim v1', '& (Join-Path $PSScriptRoot ''checkout/tools/clerk/clerk.ps1'') @args', 'exit $LASTEXITCODE') -join "`r`n") + "`r`n"
-}
+$legacyShims = [ordered]@{}
 $unixProfileFiles = @()
 if ($isCurrentHome -and -not ($IsWindows -or $isUnix) -and -not $Clear) {
     throw 'Tool setup is supported on Windows, macOS and Linux only.'
 }
-if ($installTools -and $isUnix) {
+if ($installTools) {
     $localRoot = Join-Path $homePath '.local'
     $commandBin = Join-Path $localRoot 'bin'
     $recordDir = Join-Path $localRoot 'share/agentkit'
     foreach ($directory in @($localRoot, $commandBin, (Join-Path $localRoot 'share'), $recordDir)) {
         Assert-RealDirectoryIfPresent $directory
     }
-    [void](ConvertTo-UnixShellLiteral $commandBin)
     $recordPath = Join-Path $recordDir 'command-install.json'
-    $commandLinks = @{
-        'ranger' = (Join-Path $rangerRoot 'ranger')
-        'clerk' = (Join-Path $clerkFolder 'clerk')
+    foreach ($tool in $tools) {
+        $tool.Command = Join-Path $commandBin "$($tool.Name)$executableSuffix"
     }
+}
+if ($installTools -and $isUnix) {
+    [void](ConvertTo-UnixShellLiteral $commandBin)
     if ($Clear) {
         $profileDirectory = Split-Path -Path $PROFILE.CurrentUserAllHosts -Parent
         foreach ($directory in @($profileDirectory, (Split-Path -Path $profileDirectory -Parent))) {
@@ -332,18 +370,6 @@ if ($installTools -and $isUnix) {
             [void](Get-UnixPathBlockSpan $profileContent)
         }
     }
-} elseif ($installTools -and $IsWindows) {
-    if (-not $env:LOCALAPPDATA -or -not [IO.Path]::IsPathFullyQualified($env:LOCALAPPDATA)) {
-        throw 'LOCALAPPDATA must identify an absolute per-user directory. No links were changed.'
-    }
-    $programs = Join-Path $env:LOCALAPPDATA 'Programs'
-    $recordDir = Join-Path $programs 'AgentKit'
-    $commandBin = Join-Path $recordDir 'bin'
-    foreach ($directory in @($env:LOCALAPPDATA, $programs, $recordDir, $commandBin)) {
-        Assert-RealDirectoryIfPresent $directory
-    }
-    $recordPath = Join-Path $recordDir 'command-install.json'
-    $commandLinks = @{ 'checkout' = $checkoutRoot }
 }
 if ($installTools) {
     $record = Get-CommandRecord $recordPath
@@ -355,26 +381,25 @@ if ($installTools) {
     }
     $recordCheckout = if ($record) { $record.checkout } else { $checkoutRoot }
     if ($isUnix) {
-        $commandLinks['ranger'] = Join-Path $recordCheckout 'tools/ranger/ranger'
-        $commandLinks['clerk'] = Join-Path $recordCheckout 'tools/clerk/clerk'
+        foreach ($tool in $tools) {
+            $tool.OldLink = Join-Path $recordCheckout "tools/$($tool.Name)/$($tool.Name)"
+        }
     } else {
-        $commandLinks['checkout'] = $recordCheckout
+        $legacyShims = Get-LegacyClerkShims $recordCheckout
     }
     if (-not $Clear -or $record) {
-        foreach ($name in $commandLinks.Keys) {
-            $item = Get-ExistingItem (Join-Path $commandBin $name)
-            if ($null -ne $item -and (-not $record -or -not (Test-ExpectedLink $item $commandLinks[$name]))) {
-                throw "Command location '$commandBin/$name' is occupied by an unowned entry. No links were changed."
+        foreach ($tool in $tools) {
+            $item = Get-ExistingItem $tool.Command
+            if ($null -ne $item -and -not (Test-OwnedTool $item $record $tool.HashKey $tool.OldLink)) {
+                throw "Command location '$($tool.Command)' is occupied by an unowned entry. No links were changed."
             }
         }
-        if ($IsWindows) {
-            foreach ($name in $windowsShims.Keys) {
-                $path = Join-Path $commandBin $name
-                $item = Get-ExistingItem $path
-                if ($null -ne $item -and (-not $record -or $item.PSIsContainer -or (Test-Link $item) -or
-                    [IO.File]::ReadAllText($path) -cne $windowsShims[$name])) {
-                    throw "Command location '$path' is occupied by an unowned entry. No links were changed."
-                }
+        foreach ($name in $legacyShims.Keys) {
+            $path = Join-Path $commandBin $name
+            $item = Get-ExistingItem $path
+            if ($null -ne $item -and (-not $record -or $item.PSIsContainer -or (Test-Link $item) -or
+                [IO.File]::ReadAllText($path) -cne $legacyShims[$name])) {
+                throw "Command location '$path' is occupied by an unowned entry. No links were changed."
             }
         }
     }
@@ -382,28 +407,14 @@ if ($installTools) {
 if (-not $installTools) {
     Write-Verbose 'Tools are not built and the user environment is left unchanged because HomeRoot is not the current user''s home.'
 } elseif (-not $Clear) {
-    if (-not (Test-Path -LiteralPath (Join-Path $clerkFolder 'clerk.ps1') -PathType Leaf)) {
-        throw "Clerk not found at '$clerkFolder'. No links were created."
-    }
-    if ($isUnix) {
-        foreach ($launcher in @((Join-Path $clerkFolder 'clerk'), (Join-Path $rangerRoot 'ranger'))) {
-            $item = Get-ExistingItem $launcher
-            if ($null -eq $item -or $item.PSIsContainer) {
-                throw "Unix tool launcher not found at '$launcher'. No links were created."
-            }
-            $mode = [IO.File]::GetUnixFileMode($launcher)
-            $executeModes = [IO.UnixFileMode]::UserExecute -bor [IO.UnixFileMode]::GroupExecute -bor [IO.UnixFileMode]::OtherExecute
-            if (($mode -band $executeModes) -eq 0) {
-                throw "Unix tool launcher is not executable: '$launcher'. No links were created."
-            }
+    foreach ($tool in $tools) {
+        if (-not (Test-Path -LiteralPath $tool.Project -PathType Leaf)) {
+            throw "$($tool.Title) project not found at '$($tool.Project)'. No links were created."
         }
-    }
-    if (-not (Test-Path -LiteralPath $rangerProject -PathType Leaf)) {
-        throw "Ranger project not found at '$rangerProject'. No links were created."
     }
     $sdks = if (Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue) { @(& dotnet --list-sdks) } else { @() }
     if (-not ($sdks | Where-Object { [version](($_ -split ' ')[0] -replace '-.*$', '') -ge [version]'10.0' })) {
-        throw 'The .NET 10 SDK or later is required to build Ranger, but none was found. No links were created.'
+        throw 'The .NET 10 SDK or later is required to build the tools, but none was found. No links were created.'
     }
 }
 $aliasPath = Join-Path $homePath 'agentkit'
@@ -473,35 +484,41 @@ if ($Clear) {
     $unixBlocksRemoved = 0
     $commandsRemoved = 0
     if ($installTools -and $record) {
-        foreach ($name in $commandLinks.Keys) {
+        foreach ($name in $legacyShims.Keys) {
             $path = Join-Path $commandBin $name
             if ($null -eq (Get-ExistingItem $path)) { continue }
-            if (-not $PSCmdlet.ShouldProcess($path, 'Remove AgentKit command link')) {
+            if (-not $PSCmdlet.ShouldProcess($path, 'Remove earlier AgentKit command shim')) {
                 if ($WhatIfPreference) { continue }
-                throw "Removing command link '$path' was declined. Earlier removals remain."
+                throw "Removing command shim '$path' was declined. Earlier removals remain."
             }
-            Remove-ExistingLink $path
-            Write-Step "Removed command link '$path'"
+            [IO.File]::Delete($path)
+            Write-Step "Removed command shim '$path'"
             $commandsRemoved++
         }
-        if ($IsWindows) {
-            foreach ($name in $windowsShims.Keys) {
-                $path = Join-Path $commandBin $name
-                if ($null -eq (Get-ExistingItem $path)) { continue }
-                if (-not $PSCmdlet.ShouldProcess($path, 'Remove AgentKit command shim')) {
-                    if ($WhatIfPreference) { continue }
-                    throw "Removing command shim '$path' was declined. Earlier removals remain."
-                }
-                [IO.File]::Delete($path)
-                Write-Step "Removed command shim '$path'"
+        foreach ($tool in $tools) {
+            $item = Get-ExistingItem $tool.Command
+            if ($null -eq $item) { continue }
+            if ($PSCmdlet.ShouldProcess($tool.Command, "Remove the installed $($tool.Title)")) {
+                if (Test-Link $item) { Remove-ExistingLink $tool.Command } else { [IO.File]::Delete($tool.Command) }
+                Write-Step "Removed '$($tool.Command)'"
                 $commandsRemoved++
+            } elseif (-not $WhatIfPreference) {
+                throw "Removing '$($tool.Command)' was declined. Earlier removals remain."
             }
         }
     }
     if ($installTools -and $IsWindows) {
         $entries = Get-UserPathEntries
         $pathsToRemove = @()
-        if ($record -and $record.pathAdded) { $pathsToRemove += $commandBin }
+
+        # ~/.local/bin is shared with other tools, so it leaves PATH only if this installer added it and nothing else uses it.
+        $ownNames = @($legacyShims.Keys) + @($tools | ForEach-Object { Split-Path -Path $_.Command -Leaf })
+        $others = @(Get-ChildItem -LiteralPath $commandBin -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin $ownNames })
+        if ($record -and $record.pathAdded -and $others.Count -eq 0) {
+            $pathsToRemove += $commandBin
+        } elseif ($record -and $record.pathAdded) {
+            Write-Step "Kept '$commandBin' on the user PATH because other commands still use it"
+        }
         $kept = @($entries | Where-Object { -not (Test-AnyPathEntry $_ $pathsToRemove) })
         $pathRemoved = @($entries | Where-Object { Test-AnyPathEntry $_ $pathsToRemove })
         if ($pathRemoved.Count -and $PSCmdlet.ShouldProcess('user PATH', "Remove $(($pathRemoved | ForEach-Object { "'$_'" }) -join ', ')")) {
@@ -541,8 +558,8 @@ if ($Clear) {
         } else {
             Write-Host "Done: removed $removed profile links, $commandsRemoved command entries, and $unixBlocksRemoved legacy PATH blocks."
         }
-        if ($installTools -and (Test-Path -LiteralPath $rangerFolder)) {
-            Write-Host "The published Ranger stays in '$rangerFolder'; Ranger's state and slots are unchanged."
+        if ($installTools) {
+            Write-Host "The build output stays under each tool's bin\publish folder; Ranger's state and slots are unchanged."
         }
     }
     return
@@ -550,12 +567,14 @@ if ($Clear) {
 
 Write-Host "Installing AgentKit from '$contentPath' into '$homePath'"
 if ($installTools) {
-    if ($PSCmdlet.ShouldProcess($rangerFolder, "Build Ranger from '$rangerProject'")) {
-        Write-Step 'Building Ranger...'
-        Publish-Ranger $rangerProject $rangerFolder
-        Write-Step "Built Ranger into '$rangerFolder'"
-    } elseif (-not $WhatIfPreference) {
-        throw 'Building Ranger was declined. No links were created.'
+    foreach ($tool in $tools) {
+        if ($PSCmdlet.ShouldProcess($tool.Output, "Build $($tool.Title) from '$($tool.Project)'")) {
+            Write-Step "Building $($tool.Title)..."
+            Publish-Tool $tool
+            Write-Step "Built $($tool.Title) into '$($tool.Output)'"
+        } elseif (-not $WhatIfPreference) {
+            throw "Building $($tool.Title) was declined. No links were created."
+        }
     }
 }
 
@@ -602,45 +621,62 @@ if ($installTools) {
     $needsPath = $IsWindows -and -not @($entries | Where-Object { Test-SamePathEntry $_ $commandBin }).Count
     $ownedPath = if ($record) { $record.pathAdded } else { $false }
     $newRecord = [ordered]@{ schemaVersion = 1; checkout = $checkoutRoot; pathAdded = $ownedPath }
+    foreach ($tool in $tools) {
+        if ($record -and $record.Contains($tool.HashKey)) {
+            $newRecord[$tool.HashKey] = $record[$tool.HashKey]
+        }
+    }
     if (-not $record -or $record.pathAdded -ne $ownedPath) {
         if ($PSCmdlet.ShouldProcess($recordPath, 'Record AgentKit command ownership')) {
-            [void][IO.Directory]::CreateDirectory((Split-Path -Path $recordPath -Parent))
-            [IO.File]::WriteAllText($recordPath, ($newRecord | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+            Save-CommandRecord $recordPath $newRecord
         } elseif (-not $WhatIfPreference) {
             throw 'Recording command ownership was declined. The profile links remain.'
         }
     }
 
-    foreach ($name in $commandLinks.Keys) {
+    # Earlier installs ran Clerk through shims; they are replaced by the copied clerk.
+    foreach ($name in $legacyShims.Keys) {
         $path = Join-Path $commandBin $name
-        $item = Get-ExistingItem $path
-        if ($null -ne $item) {
-            if (-not (Test-ExpectedLink $item $commandLinks[$name])) {
-                throw "Command location '$path' changed after preflight. It was not replaced."
-            }
-            continue
-        }
-        if ($PSCmdlet.ShouldProcess($path, "Link command to '$($commandLinks[$name])'")) {
-            [void][IO.Directory]::CreateDirectory($commandBin)
-            $type = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
-            New-Item -ItemType $type -Path $path -Target $commandLinks[$name] -Confirm:$false | Out-Null
-            Write-Step "Linked command '$path' -> '$($commandLinks[$name])'"
+        if ($null -eq (Get-ExistingItem $path)) { continue }
+        if ($PSCmdlet.ShouldProcess($path, 'Remove earlier AgentKit command shim')) {
+            [IO.File]::Delete($path)
+            Write-Step "Removed earlier command shim '$path'"
         } elseif (-not $WhatIfPreference) {
-            throw "Creating command link '$path' was declined. Earlier changes remain."
+            throw "Removing command shim '$path' was declined. Earlier changes remain."
         }
     }
 
-    if ($IsWindows) {
-        foreach ($name in $windowsShims.Keys) {
-            $path = Join-Path $commandBin $name
-            if ($null -ne (Get-ExistingItem $path)) { continue }
-            if ($PSCmdlet.ShouldProcess($path, 'Create AgentKit command shim')) {
-                [IO.File]::WriteAllText($path, $windowsShims[$name], [Text.UTF8Encoding]::new($false))
-                Write-Step "Created command shim '$path'"
-            } elseif (-not $WhatIfPreference) {
-                throw "Creating command shim '$path' was declined. Earlier changes remain."
-            }
+    foreach ($tool in $tools) {
+        # Replace an installed copy only after checking again that the file there is still the installer's own.
+        $item = Get-ExistingItem $tool.Command
+        if ($null -ne $item -and -not (Test-OwnedTool $item $record $tool.HashKey $tool.OldLink)) {
+            throw "Command location '$($tool.Command)' changed after preflight. It was not replaced."
         }
+        if (-not $PSCmdlet.ShouldProcess($tool.Command, "Copy $($tool.Title) from '$($tool.Built)'")) {
+            if ($WhatIfPreference) { continue }
+            throw "Installing $($tool.Title) as '$($tool.Command)' was declined. Earlier changes remain."
+        }
+
+        [void][IO.Directory]::CreateDirectory($commandBin)
+        if ($null -ne $item -and (Test-Link $item)) {
+            Remove-ExistingLink $tool.Command
+        }
+        try {
+            Copy-Item -LiteralPath $tool.Built -Destination $tool.Command -Force
+        } catch {
+            throw "Copying $($tool.Title) to '$($tool.Command)' failed; a running $($tool.Name) keeps its file locked. $($_.Exception.Message)"
+        }
+
+        $newRecord[$tool.HashKey] = (Get-FileHash -LiteralPath $tool.Command -Algorithm SHA256).Hash
+        try {
+            Save-CommandRecord $recordPath $newRecord
+        } catch {
+            throw "$($tool.Title) was copied, but recording its ownership failed. Delete '$($tool.Command)' before retrying: $($_.Exception.Message)"
+        }
+        Write-Step "Installed $($tool.Title) as '$($tool.Command)'"
+    }
+
+    if ($IsWindows) {
         if ($needsPath -and $PSCmdlet.ShouldProcess('user PATH', "Add '$commandBin'")) {
             try {
                 Set-UserPathEntries ($entries + $commandBin)
@@ -650,7 +686,7 @@ if ($installTools) {
             $env:PATH = (@($env:PATH) + $commandBin) -join ';'
             $newRecord.pathAdded = $true
             try {
-                [IO.File]::WriteAllText($recordPath, ($newRecord | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+                Save-CommandRecord $recordPath $newRecord
             } catch {
                 throw "The user PATH was changed, but recording ownership failed. Remove '$commandBin' from PATH manually if needed: $($_.Exception.Message)"
             }
@@ -663,8 +699,8 @@ if ($installTools) {
 }
 
 if (-not $WhatIfPreference) {
-    $tools = if ($installTools) { ", built Ranger and configured commands in '$commandBin'" } else { '' }
-    Write-Host "Done: $created new and $replacedCount replaced profile links$tools."
+    $installed = if ($installTools) { ", installed Ranger and Clerk in '$commandBin'" } else { '' }
+    Write-Host "Done: $created new and $replacedCount replaced profile links$installed."
     if ($pathAdded) {
         Write-Host 'Terminals and apps that were already running keep their old PATH; restart them to use the commands.'
     } elseif ($installTools -and $isUnix -and @($env:PATH -split ':') -cnotcontains $commandBin) {

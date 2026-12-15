@@ -52,15 +52,15 @@ No daemon, setup script, app database integration or automatic Chief worker is i
 
 Chief and the `ranger` skill call `ranger` from PATH.
 `scripts/Install-AgentKit.ps1` sets this up when it installs into your home.
-It publishes this project to `tools/ranger/bin/publish` in the installer checkout.
-On Windows, the command shims live in `%LOCALAPPDATA%\Programs\AgentKit\bin`, which the installer adds to the user PATH if needed.
-On macOS and Linux, the command links live in `~/.local/bin`; if that directory is not on PATH, follow the installer's shell-specific guidance.
+It publishes this project as a single file for the current platform to `tools/ranger/bin/publish`,
+then copies it to `~/.local/bin/ranger` (`ranger.exe` on Windows), which uses the installed .NET 10 runtime.
+On Windows the installer adds `~/.local/bin` to the user PATH if needed; on macOS and Linux, follow its guidance if it is not on PATH.
 No shell profiles are edited.
-The commands depend on the installer checkout remaining in place, independently of the selected agent content root.
-Every install publishes again, so rerunning the installer picks up the current source.
-It publishes to a folder rather than installing the .NET tool package, because a rebuild keeps the same version,
+The install record keeps the copy's hash, so `-Clear` removes only the file the installer put there.
+Every install publishes and copies again, so rerunning the installer picks up the current source.
+It copies a published file rather than installing the .NET tool package, because a rebuild keeps the same version,
 and a same-version tool install can reuse a stale cached package.
-A running `ranger` process locks its files, so let it finish before reinstalling.
+A running `ranger` process locks its file on Windows, so let it finish before reinstalling.
 On macOS and Linux, the command name resolves, but Ranger's workspace operations still return `unsupported_platform`;
 this installer change does not port Ranger's Windows-only filesystem and state behavior.
 
@@ -226,7 +226,7 @@ Callers should tolerate additional diagnostic codes and fields within schema ver
 
 ## Focused verification
 
-The xUnit project uses real disposable local Git repositories, explicit temporary catalogs and pools.
+The MSTest project uses real disposable local Git repositories, explicit temporary catalogs and pools.
 Tests require Windows, installed Git, the .NET 10 SDK and PowerShell 7 for the real junction fixture.
 It does not use the public checkout as a test worktree, call a model, access the app database or contact a remote server.
 The suite exercises inventory and mutation contracts rather than mocking Git success, including cross-process allocation/idempotency,

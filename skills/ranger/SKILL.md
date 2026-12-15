@@ -1,11 +1,27 @@
 ---
 name: ranger
-description: Maintain the workspaces with Ranger. Inspect worktree ownership and manage explicitly authorized leases, preserving candidates and external or app-native checkouts.
+description: Maintain the workspaces with Ranger. Inspect worktree ownership and manage explicitly authorized leases, preserving candidates and external or app-native checkouts. Answers `/ranger help`, `/ranger details` and `/ranger usage`.
 ---
 
 # Ranger
 
 **Maintains the workspaces.**
+
+## Help requests
+
+When the request is only `help`, `details` or `usage`, answer it and do nothing else: no inventory, registration or allocation.
+
+- **help:** Say in two or three sentences what Ranger is for: it registers a repository with a pool folder,
+  creates one worktree slot per job with a durable lease, and keeps every slot and its candidate until the user decides.
+  Then list the commands, one line each: `repo add`, `repo set`, `list`, `inspect`, `acquire`, `release` and `doctor`.
+  End with: `/ranger details` for full syntax and `/ranger usage` for examples.
+- **details:** Run `ranger --help`, then `ranger <command> --help` for each command (`ranger repo add --help` and `ranger repo set --help` for `repo`),
+  and show the output as it is, because it always matches the installed version.
+  Add the shared conventions: `--json` for one envelope, exit codes 0, 2, 3 and 4, and the default state root `%LOCALAPPDATA%\AgentKit\ranger`.
+  If `ranger` does not resolve, say so and point to the [Ranger README](../../tools/ranger/README.md).
+- **usage:** Show the examples in [usage.md](usage.md), adapted to the current repository when one is open.
+
+## Using Ranger
 
 Make the current worktrees understandable before allocating another checkout.
 Use the `ranger` CLI for its own inventory and managed slots, and supported host tools for native session metadata.
