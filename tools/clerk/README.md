@@ -2,132 +2,156 @@
 
 **Maintains the records.**
 
-Clerk saves the current handoff note for a job, checks whether it still matches the code, and records the result of approved local checks.
-These PowerShell 7 helpers persist one current authored note and run one explicitly approved local check.
-They do not discover tasks, launch workers, trigger checkpoints, install anything, or authorize publication.
-Use them only with a trusted checkout and the job's approved paths, command and side effects.
+`clerk` saves a job's memento, reads it back, reports whether it and its checks still apply to the code, and runs one approved local check.
+It is one PowerShell 7 script, `clerk.ps1`, with four commands: `save`, `show`, `status` and `verify`.
+It does not discover tasks, launch workers, trigger checkpoints automatically, install anything or authorize publication.
+Use it only with a trusted checkout and the job's approved paths, command and side effects.
 The tested platform is Windows with installed Git and PowerShell 7.
 
-## Save and inspect a checkpoint
+Add `tools\clerk` to `PATH` to run it as `clerk`, or call `tools\clerk\clerk.ps1` by its full path.
+`Get-Help .\tools\clerk\clerk.ps1 -Full` shows every parameter.
 
-Create an authorized private parent outside all source checkouts first.
-There is no default destination, and a missing destination or parent is an error.
-Do not put runtime notes, private identifiers or command evidence in this public repository, even behind an ignore rule.
+## Commands
 
-```powershell
-$note = Get-Content -LiteralPath $authoredNotePath -Raw
-$saved = & .\tools\clerk\Save-Checkpoint.ps1 `
-    -Path 'C:\private-job\current.json' -Owner 'job-017/session-a' `
-    -Worktree 'C:\agent-worktrees\example' -Note $note
-
-$status = & .\tools\clerk\Get-CheckpointStatus.ps1 `
-    -Path $saved.path -Owner 'job-017/session-a' -Worktree 'C:\agent-worktrees\example'
-$status.note
-
-# After reading the existing note, deliberately update this exact version.
-$updated = & .\tools\clerk\Save-Checkpoint.ps1 `
-    -Path $saved.path -Owner 'job-017/session-a' -Worktree 'C:\agent-worktrees\example' `
-    -Note $revisedAuthoredNote -ExpectedSha256 $status.sha256
+```text
+clerk save   -Path <memento.json> -Draft <draft.json> -Worktree <dir> [-ExpectedRevision <sha256>] [-Json]
+clerk show   -Path <memento.json> [-Json]
+clerk status -Path <memento.json> -Job <jobId> [-Json]
+clerk verify -Worktree <dir> -Executable <absolute .exe> [-ArgumentList <string[]>] -Evidence <new dir> [-Json]
 ```
 
-`Path`, `Owner`, `Worktree` and `Note` are required for saving.
-The note must contain meaningful authored content; its full text and whitespace are preserved in the JSON `note` field.
-The helper does not generate missing scope, decisions, verification or next actions.
-Follow the `clerk` skill when authoring that content.
-`Worktree` must be an existing directory.
-Status requires `Path`, expected `Owner` and expected `Worktree`; it inspects only that path.
-Missing required values fail without an interactive prompt.
+Paths may be relative; they are resolved before use.
+Mementos and evidence go to an existing private parent outside every Git checkout, and never through links or junctions.
+There is no default destination, and no command prompts.
+Do not put mementos, private identifiers or evidence in this public repository, even behind an ignore rule.
 
-The versioned checkpoint JSON records `schemaVersion: 1`, `owner`, `worktree`, `savedAtUtc`, `note`, `noteSha256` and `candidate`.
-A save uses an exclusive cooperating-writer lock at `<Path>.lock`, a temporary sibling and atomic replacement, then verifies readback.
-The empty lock file remains beside the checkpoint; it is not another checkpoint or a retained snapshot.
-A failed replacement preserves the previous file and surfaces the failure.
-If readback fails after replacement, persistence is explicitly unverified rather than reported as saved.
+### save
 
-Updating requires the same exact owner, the same worktree and `ExpectedSha256` from the previously inspected save/status response.
-Another owner's checkpoint, a changed file, a user-edited note or an unrelated existing document is refused.
-There is no force option or automatic reconciliation; preserve manual edits and use a new authorized path when needed.
-The lock coordinates these helpers, not arbitrary editors; stop other writers before updating.
-Owner identifiers are caller assertions, not authenticated session identities.
-Destination paths and their parents must not be links or junctions, so a path alias cannot redirect private writes into a checkout.
+`save` turns a draft into a memento, defined below.
+The draft is a JSON file with the authored fields: `jobId`, `owner`, `assignment`, `worker`, `status`, `blockers`, `nextAction`, `note` and `checks`.
+Clerk adds `schemaVersion`, `savedAtUtc` and the observed `candidate`; a draft that contains any of them is refused with `clerk_owned_field`.
 
-Save and status return a PowerShell object with `schemaVersion`, `path`, `state`, `persisted`, `observedAtUtc`,
-`expectedOwner`, `expectedWorktree`, `owner`, `worktree`, `lastVerifiedUpdateUtc`, `sha256`, `note`,
-`candidate`, `currentCandidate` and `reasons`.
-Pipe it to `ConvertTo-Json -Depth 12` when JSON is needed.
-`lastVerifiedUpdateUtc` is the saved capture timestamp of the verified checkpoint record, not a test-pass timestamp.
-It is a recorded claim from the tool, not independent proof against later tampering.
+Each entry in `checks` is one of:
 
-`current` means the valid saved record matches the expected owner/location and its covered candidate still matches.
-`missing` means no record exists at the requested path.
-`stale` means the covered candidate changed.
-`unknown` means a record or candidate cannot be read, validated or compared; reasons are returned instead of empty success data.
-`persisted` is `true` for an observed existing record, `false` for absence and `null` when existence could not be established.
-A persisted but invalid or stale record is not a safe resume point without reconciliation.
-Status does not execute checks, change Git, scan other jobs or inspect host session databases.
+- `{ "evidence": "C:\\private\\job-17\\unit-1\\verification.json" }` for a check that ran.
+  Clerk reads that file and records the outcome, attempt time, tested code and file hash itself; the caller cannot write them.
+  A missing or unreadable file is saved as `missing` with an `evidence_missing` warning.
+  Evidence captured in another worktree is refused with `foreign_evidence`.
+- `{ "source": "not-run" }`, `{ "source": "reported-only", "reporter": "...", "claim": "..." }` or `{ "source": "missing", "reason": "..." }`.
 
-## Run one approved local check
+Clerk validates the complete memento against `memento.schema.json` before writing; a failure is `invalid_draft` and nothing is written.
+To update, pass the revision you last read as `-ExpectedRevision`. The job ID, owner and worktree must stay the same.
+An outdated revision is `stale_revision`. A version 1 checkpoint or an unrelated file at the path is never replaced.
 
-The executable and argument array are executable code requiring job approval.
-The helper cannot enforce that approval or stop an approved command from using credentials, networking or changing files.
-No checks, setup hooks, package managers or shell wrappers are discovered or invoked automatically.
-Avoid secrets in arguments or output; exact arguments and raw logs are retained in the approved private directory.
+The save takes a cooperating-writer lock at `<Path>.lock`, writes a flushed temporary file, replaces the memento and reads it back.
+A failed replacement leaves the previous memento intact (`write_failed`). A failed readback is `persistence_unverified`, not a save.
+The lock coordinates Clerk, not other editors; stop other writers first.
+The result includes the memento's path, its new revision, the save time and the observed code state.
 
-```powershell
-$result = & .\tools\clerk\Invoke-LocalVerification.ps1 `
-    -Worktree 'C:\agent-worktrees\example' `
-    -Executable 'C:\Program Files\PowerShell\7\pwsh.exe' `
-    -ArgumentList @('-NoProfile', '-NonInteractive', '-File', '.\tests\Project.Tests.ps1') `
-    -EvidenceDirectory 'C:\private-job\check-001'
+### show
+
+`show` returns the record, its revision and whether it is a legacy version 1 checkpoint.
+It reads only the memento, so it works when the worktree or evidence is gone. It makes no claim that the record is current.
+
+### status
+
+`status` needs the expected job ID. A memento for another job reports `record: unknown` and compares nothing.
+It compares the memento's saved code with the live worktree recorded in it, then assesses each check:
+
+| Coverage | Meaning |
+| --- | --- |
+| `current` | The evidence file is unchanged, and the code before the attempt, after it and now all match. |
+| `stale` | The evidence is intact, but the code changed since the attempt, or the attempt changed it. |
+| `unverified` | The evidence file is missing or changed; the saved summary is history only. |
+| `unknown` | Some code was not observed, so nothing can be compared. |
+| `none` | The check is `not-run`, `reported-only` or `missing`. |
+
+Only a `passed` check with `current` coverage counts toward `currentPasses`.
+A new save does not refresh old evidence: after the code changes, a pass recorded on the earlier code stays `stale`.
+`status` runs no checks, changes nothing and makes no network calls. A completed inquiry exits `0` even when it finds stale or missing evidence.
+
+### verify
+
+`verify` runs one approved native executable once, in the worktree, with the exact argument array and no shell.
+On Windows the executable must be an `.exe` or `.com`; run scripts through their approved interpreter, such as `pwsh.exe -File`.
+It writes `stdout.log`, `stderr.log` and `verification.json` (schema version 1) to a new evidence directory, draining both streams concurrently.
+Preflight failures run nothing and create no evidence; an existing evidence directory is refused with `evidence_exists`.
+
+`outcome` is `passed`, `failed` or `blocked`. `freshness` is `current`, `stale` or `unknown`, based on the code before and after the command.
+Only a passed command whose code was observed and unchanged exits `0`.
+Failed, blocked, stale or unobserved attempts still keep their evidence, then exit `4` with `verification_unsuccessful`.
+There is no time limit: `verify` waits for the command to finish. A time limit is planned for Night Shift.
+Killing `verify` can leave incomplete evidence and a running command; reconcile the actual processes before retrying.
+
+The approved command can still use credentials, the network or change files; Clerk records what happened but cannot enforce the approval.
+Avoid secrets in arguments or output, because both are kept in the evidence directory.
+
+## Output and exit codes
+
+Without `-Json`, results go to stdout as readable text, and warnings and errors go to stderr.
+With `-Json`, stdout carries exactly one envelope, and errors and warnings appear only inside it:
+
+```json
+{ "schemaVersion": 1, "ok": true, "data": { }, "error": null, "warnings": [] }
 ```
 
-`Worktree`, an absolute native `Executable` path and a new explicit `EvidenceDirectory` are required.
-On Windows the executable must be an `.exe` or `.com`; other script types require their explicitly approved interpreter.
-`ArgumentList` is a string array, defaulting to an empty array; spaces, quotes, brackets and empty arguments are passed without shell concatenation.
-Pass PowerShell flags such as `-NoProfile` explicitly when PowerShell is the approved executable.
-Scripts and shell built-ins require their explicitly approved interpreter as the executable.
-The evidence directory's parent must already exist outside source checkouts; an existing evidence directory is never reused.
-Preflight failures execute nothing and throw without pretending an evidence record was saved.
+| Exit | Meaning |
+| --- | --- |
+| `0` | Completed. For `status`, this includes findings such as stale or missing evidence. |
+| `2` | Invalid input: missing or malformed arguments, no memento at the path for `show`, an unreadable draft, or a draft that fails the schema. |
+| `3` | Refused: unsafe destination, outdated revision, different job, owner or worktree, legacy or unrelated file, foreign evidence, existing evidence directory. |
+| `4` | Failed: write or readback failure, an unreadable record for `show`, or an unsuccessful `verify`. |
 
-The command runs in the specified worktree and its raw stdout and stderr are drained concurrently into separate `stdout.log` and `stderr.log` files.
-`verification.json` is written and read back after completion or a caught launch/capture error.
-The returned object is the same record with `schemaVersion: 1`, `worktree`, `executable`, `argumentList`,
-`attemptedAtUtc`, `startedAtUtc`, `completedAtUtc`, `exitCode`, `outcome`, `candidateBefore`, `candidateAfter`,
-`freshness`, both log paths and SHA256 hashes, `evidencePath`, `error` and `reasons`.
-All timestamps are UTC.
-The stored exit code is the true native exit code, or `null` if no exit was observed.
-
-`outcome` describes the command: `passed` for exit zero, `failed` for a nonzero exit, and `blocked` for launch or capture errors.
-`freshness` separately reports `current`, `stale` or `unknown` candidate coverage.
-A failed command is still failed even when its candidate is current.
-A zero-exit command that changes the covered candidate records `outcome: passed` and `freshness: stale`, then throws.
-It does not verify the resulting candidate.
-Unknown Git/candidate data is recorded honestly; a zero exit with `freshness: unknown` is not candidate-ready evidence.
-
-The helper emits its record and then throws for failed checks, blocked execution/capture or stale results.
-With `pwsh -File`, these failures produce a nonzero helper exit; the child's exact code remains in `verification.json`.
-Callers must honor terminating errors, `outcome`, `freshness` and coverage limitations, not infer success from an output object or log's existence.
-An evidence-write/readback error is also a terminating failure; raw logs may remain for manual inspection.
-There is no timeout, background-runner lifecycle or interruption recovery.
-Killing the helper or host can leave incomplete evidence and a still-running command; reconcile actual processes before retrying.
+Error codes: `invalid_arguments`, `invalid_draft`, `clerk_owned_field`, `unsafe_destination`, `stale_revision`, `identity_mismatch`,
+`legacy_checkpoint`, `unsupported_record`, `record_missing`, `foreign_evidence`, `evidence_exists`, `write_failed`,
+`persistence_unverified`, `verification_unsuccessful` and `operation_failed`. Tolerate new warning codes within schema version 1.
+PowerShell itself rejects unknown parameters before Clerk runs, without the envelope.
 
 ## Candidate coverage and limits
 
-The shared candidate helper uses read-only local Git commands with optional index locking and filesystem monitors disabled.
-Inherited `GIT_*` overrides are removed from those observation commands so another repository or index cannot redirect candidate coverage.
-It records the direct worktree path, physical Git common-directory path, HEAD, branch, index hash, content counts, observation time and a SHA256 fingerprint.
-The fingerprint includes the index entries and direct file hashes for every tracked and non-ignored untracked path.
-Adding, changing or removing untracked bytes invalidates coverage even when Git's short status text would look identical.
+Clerk observes the code with read-only local Git commands, with optional index locking and filesystem monitors disabled.
+Inherited `GIT_*` overrides are removed from those commands so another repository or index cannot redirect the observation.
+It records the worktree, the physical Git common directory, HEAD, branch, an index hash and a SHA-256 fingerprint.
+The fingerprint includes the index entries and the bytes of every tracked and non-ignored untracked file.
+Adding, changing or removing untracked bytes changes the fingerprint even when `git status` would look the same.
 Different physical clones are different candidates.
-Nothing fetches, refreshes the index, runs project filters/hooks, changes configuration or spends model quota.
+Nothing fetches, refreshes the index, runs project filters or hooks, changes configuration or spends model quota.
 
-Ignored files, timestamps, permissions, environment and external dependencies are explicitly outside the fingerprint.
-If a check depends on those inputs, document and inspect them separately; `current` is limited to the published fingerprint coverage.
-Submodules, sparse checkouts, unmerged entries, linked content and nested repositories are unsupported and yield `unknown`, not a clean claim.
-A missing Git executable, unborn HEAD or unreadable content also yields `unknown` with its reason while preserving a useful authored note.
-Snapshots are not an atomic filesystem view and do not establish that no other writer is active.
-Stop other writers before capture or verification and recheck the candidate after any later edit.
+Ignored files, timestamps, permissions, environment and external dependencies are outside the fingerprint.
+If a check depends on them, record and inspect them separately; `current` covers only the fingerprint's scope.
+Submodules, sparse checkouts, unmerged entries, linked content and nested repositories are unsupported and observed as `unknown`, with the reason.
+A missing Git executable, an unborn HEAD or unreadable content is also `unknown`; `save` still keeps the note.
+An observation is not an atomic filesystem view and does not prove that no other writer is active.
+Stop other writers before saving or verifying, and recheck status after any later edit.
 Verification evidence is a local observation, not human acceptance, independent review, backup or deployment proof.
+
+## Memento format (version 2)
+
+A memento is the current handoff record for one job, defined by [memento.schema.json](memento.schema.json).
+The [Memento specification](../../specs/001-memento-record/spec.md) explains each field.
+Its [contract](../../specs/001-memento-record/contracts/memento.md) has a full example.
+
+Fields hold the facts Chief needs without reading prose: job, owner, assignment, checkout, worker, status, blockers, next action and checks.
+One authored `note` holds progress, decisions, their reasons and rejected alternatives.
+The owner stays the same for the life of the job; a new worker session changes only `worker`.
+A separate worktree for the same assignment is a separate job with its own memento.
+
+Three identities stay separate:
+
+- The **record revision** is the SHA-256 of the saved bytes. It guards updates and is not stored inside the record.
+- The **candidate fingerprint** identifies the code, using the coverage described above.
+- Each check's **`sha256`** identifies its original `verification.json`.
+
+`checks` holds the latest known attempt for each agreed check, even when that attempt failed or was blocked; an earlier pass is never kept as a fallback.
+Only an `observed` entry can record an outcome, and it names the candidate it tested, which may differ from the current one.
+`not-run`, `reported-only` and `missing` entries say what is absent.
+If the referenced evidence later disappears or changes, the saved summary remains as unverified history and cannot establish a current pass.
+
+The schema rejects unknown properties, so a misspelled field fails validation instead of being ignored.
+Timestamps are UTC, ending in `Z` or `+00:00`.
+Schema validation proves the record's shape, not that a check ran, a worker stopped or the evidence still exists.
+
+Version 1 checkpoints, written by the helper scripts this command replaced, can still be read with `show`. They are never updated or converted.
 
 ## Focused regression harness
 
@@ -135,9 +159,11 @@ Verification evidence is a local observation, not human acceptance, independent 
 pwsh -NoProfile -NonInteractive -File .\tests\Clerk.Tests.ps1
 ```
 
-The self-contained harness downloads no packages and creates only disposable synthetic Git repositories and explicit temporary private destinations.
-It exercises save/readback and real write failure, ownership/version/user-edit protection, missing/stale/unknown states,
-tracked/index/untracked changes, raw output from real passing/failing processes, literal argument and path handling, and no unexpected source/Git mutation.
-Fresh-process fingerprint stability, equivalent Windows path casing, relative paths, trailing separators, native failure exits,
-large concurrent stdout/stderr streams, junction redirection and unsupported candidate layouts are included.
+See `AGENTS.md` for the variant that suppresses a Windows error dialog during the launch-failure case.
+The harness downloads no packages and uses only disposable Git repositories and temporary private destinations.
+It covers saving and reading a memento without its checkout, refused updates and caller-written results, legacy checkpoints,
+the A-to-B case where a new note must not make an old pass current, wrong-job and unsupported records,
+code observation across tracked, staged, untracked, ignored and unsupported content, write failures, unsafe and linked destinations,
+and `verify` with passing, failing, blocked, code-changing and large-output commands.
+Light memento schema cases cover the record's shape.
 Temporary fixtures are removed without traversing linked targets.

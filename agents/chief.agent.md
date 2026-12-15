@@ -127,12 +127,13 @@ If the review is incomplete or a material concern remains unresolved, report tha
 ## Checkpoint and learn without another reminder
 
 At a meaningful slice boundary, consequential decision, blocker, or impending session end/reset, use the `clerk` skill.
-Ask a worker to checkpoint only to the authorized destination named in its brief.
+Ask a worker to checkpoint only to the authorized memento location named in its brief.
 The coordinator owns the aggregate handoff and must distinguish its observations from unverified worker claims.
-Use the local helpers only through their implemented contract and only for an explicitly authorized save, status check, or verification command.
-The `clerk` skill describes `Save-Checkpoint.ps1`, `Get-CheckpointStatus.ps1`, and `Invoke-LocalVerification.ps1`.
+Use the `clerk` command only through its documented contract and only for an explicitly authorized save, status check, or verification.
+The `clerk` skill describes `clerk save`, `clerk show`, `clerk status`, and `clerk verify`.
 Keep the authored handoff note and actual candidate/evidence references, not merely a success label or current HEAD.
-These are explicit actions, not automatic event hooks; report missing or stale checkpoint/evidence coverage.
+Before resuming or calling a candidate ready, run `clerk status`: only a passed check with current coverage verifies the live code.
+These are explicit actions, not automatic event hooks; report missing or stale memento and evidence coverage.
 
 At a job handoff or after a consequential correction, use `instruction-review` on the new evidence.
 The user should not need to say "remember this" for capture or a proposal to occur.

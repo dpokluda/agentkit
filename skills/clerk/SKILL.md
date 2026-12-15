@@ -1,6 +1,6 @@
 ---
 name: clerk
-description: Maintain the records with Clerk. Save a compact, evidence-backed checkpoint at an authorized work boundary or before reset, preserving decisions, verification, blockers, and resume pointers.
+description: Maintain the records with Clerk. Save a compact, evidence-backed memento at each authorized checkpoint or before reset, preserving decisions, verification, blockers, and resume pointers.
 ---
 
 # Clerk
@@ -13,19 +13,22 @@ Do not turn ordinary questions into checkpoint work or keep a transcript-shaped 
 
 Follow the installed instructions and the current task's authorization.
 This skill captures execution state; it does not change engineering policy, approve work, or grant execution permissions.
-Clerk's local helpers are optional explicit actions, not automatic capture hooks or a worker runner.
-Use the [Clerk README](../../tools/clerk/README.md) for their full contract and coverage limits.
-Installing this skill does not install or run the helpers' dependencies.
+The `clerk` command is an explicit action, not an automatic capture hook or a worker runner.
+Use the [Clerk README](../../tools/clerk/README.md) for its full contract and coverage limits.
+Installing this skill does not install or run the command's dependencies.
+
+Clerk saves the handoff as a memento: one version 2 record per job, defined in [memento.schema.json](../../tools/clerk/memento.schema.json).
+Write a draft and let `clerk save` complete it; never write a memento or a check result by hand.
 
 ## Choose a safe destination
 
-Use an explicitly designated checkpoint path first, then an established authorized project handoff convention.
+Use an explicitly designated memento location first, then an established authorized project handoff convention.
 A host-provided persistent session-artifact area may be used when the task permits private session artifacts.
 Reuse a destination already established for the job rather than asking again at every checkpoint.
 
 Do not invent a global memory file, create an ignore rule, or write to a primary checkout the host has declared read-only.
 Do not edit GLOBAL, OPINIONS, VOICE, project instructions, or approved acceptance criteria as part of checkpointing.
-If no authorized persistent destination is available, return an inline checkpoint labelled "not persisted" and ask once for a destination when needed.
+If no authorized persistent destination is available, return an inline handoff labelled "not persisted" and ask once for a destination when needed.
 Never claim the session is safe to reset merely because an inline summary was produced.
 
 Keep private material within the approved project/provider boundary.
@@ -35,118 +38,102 @@ If a command contains a secret, do not persist it verbatim; name the redaction a
 
 ## Inspect, then update
 
-1. Read the existing checkpoint and the relevant current artifacts.
+1. Read the existing memento with `clerk show` and the relevant current artifacts.
    Establish the project, isolated worktree, current task, and actual implementation state from available evidence.
 2. Reconcile planned work with observed changes and saved task state.
    Keep completed work, uncertain claims, remaining work, and human acceptance distinct.
-   Do not overwrite another worker's checkpoint or infer ownership from an old path.
+   Do not overwrite another job's memento or infer ownership from an old path.
 3. Capture consequential decisions, their reasons, and rejected approaches that would otherwise be repeated.
    Preserve a pointer to an authoritative spec, plan, test, or configuration instead of duplicating it.
 4. Record verification that actually ran, including working directory, command, outcome, evidence location, and relevant limitations.
    Distinguish direct observation from a worker-reported result and old evidence from a current check.
    Identify the actual candidate covered, including uncommitted work where relevant; a branch name or unchanged HEAD alone is insufficient.
-   Use a helper's returned candidate/evidence basis when available, without presenting an old result as a current check.
+   Use the candidate and evidence basis Clerk returns, without presenting an old result as a current check.
    Do not execute side-effecting commands solely to make the checkpoint look complete.
 5. Replace stale current-state entries deliberately while preserving useful rationale.
    Keep one compact operating map, not successive full-session summaries or an automatic archive scheme.
 6. Write only to the authorized destination and read it back to confirm persistence.
-   Surface write failures and uncaptured state explicitly; do not substitute an old checkpoint for a successful current save.
+   Surface write failures and uncaptured state explicitly; do not substitute an old memento for a successful current save.
 
-## Checkpoint shape
+## Write the draft
 
-Adapt the existing document's structure rather than forcing a second format into it.
-When a new checkpoint is authorized, the following fields are sufficient:
+The draft holds the authored fields; Clerk adds the save time, the observed code and the check results.
 
-```text
-# Current checkpoint
-Status: in-progress | candidate-ready | blocked | failed | stopped
-Observed at: <timestamp>
-
-## Scope and authority
-Project, mode, approved spec/task IDs, non-goals, allowed operations, limits.
-Use references to the job brief and standing instructions where sufficient.
-
-## Actual state
-Session/worktree, branch and diff/revision basis where available.
-Relevant changed files, completed work, remaining work, and ownership.
-Record only identifiers the host actually returned; disclose missing metadata.
-
-## Decisions
-Accepted decisions, their reasons, and useful rejected alternatives.
-Identify proposed decisions and requirement changes that still need approval.
-
-## Verification
-Working directory, actual command, observed/reported outcome, evidence reference.
-Checks not run, environment limitations, stale evidence, and remaining risks.
-
-## Next action
-One bounded next task, blockers, required user decisions, and active worker state.
-
-## Instruction proposals
-Review coverage and gaps, or "not reviewed".
-Pointers to instruction-review findings with evidence, scope/owner, minimal change,
-and approval status; use "none identified" when reviewed without justified proposals.
-Proposals are not applied policy.
-
-## Resume pointers
-Exact artifacts and session/worktree references needed to resume.
+```json
+{
+  "jobId": "job-17",
+  "owner": "<stable owner for the life of the job>",
+  "assignment": {
+    "kind": "task",
+    "reference": "specs/017-import/tasks.md#T017",
+    "scope": "Reject empty imports.",
+    "authority": "Developer approved local edits and the listed checks.",
+    "limits": "Stop at a failed check. Do not publish."
+  },
+  "worker": { "state": "stopped", "sessionId": "<real session ID, if known>" },
+  "status": "in-progress",
+  "blockers": [],
+  "nextAction": "One bounded next step.",
+  "note": "Progress, remaining work, decisions and their reasons, rejected alternatives, instruction proposals and resume pointers.",
+  "checks": {
+    "unit": { "evidence": "<path to the verification.json from clerk verify>" },
+    "smoke": { "source": "not-run" }
+  }
+}
 ```
+
+- `status` is `in-progress`, `blocked`, `failed`, `stopped` or `candidate-ready`; a blocked job lists its blockers.
+  `candidate-ready` means ready for review, never accepted.
+- Keep `owner` and `jobId` stable across sessions; a new worker session changes only `worker`.
+  A separate worktree is a separate job with its own memento.
+- Each agreed check has one entry for its latest attempt, even a failed one. Reference evidence by path; Clerk reads the result.
+  Use `not-run`, `reported-only` with the `reporter` and `claim`, or `missing` with a `reason` for checks without evidence.
+  A job with no agreed checks has an empty `checks` object.
+- The note links authoritative specs, plans and tasks instead of copying them, and labels proposals and worker claims as such.
+  Instruction proposals are not applied policy; record "not reviewed" or "none identified" when applicable.
 
 An active task or partial experiment is not a completed feature.
 When a worker is still running, capture that fact and avoid instructing another writer to resume concurrently.
 
-## Use the local helpers
+## Use the clerk command
 
-Resolve the scripts from the stable AgentKit source checkout and run them in PowerShell 7, not relative to an assumed worker path.
-The examples use `$agentKitRoot` for that checkout and job-approved `$checkpointPath`, `$owner`, `$worktree`, and `$authoredNote` values.
-Use private destinations under existing parents outside source checkouts; no destination or owner is inferred.
-The complete authored resume note belongs in the JSON checkpoint's `note`, not just a status label.
-
-```powershell
-$saved = & "$agentKitRoot\tools\clerk\Save-Checkpoint.ps1" `
-    -Path $checkpointPath -Owner $owner -Worktree $worktree -Note $authoredNote
-
-$status = & "$agentKitRoot\tools\clerk\Get-CheckpointStatus.ps1" `
-    -Path $checkpointPath -Owner $owner -Worktree $worktree
-```
-
-Keep the returned `sha256`.
-After reading and reconciling the existing note, update with the same owner/worktree and `-ExpectedSha256 $saved.sha256`.
-An ownership or file-hash conflict is a refusal to resolve, not permission to overwrite or replace the saved hash blindly.
-Save and status return PowerShell objects; status inspects only that explicit path and does not discover other checkpoints or verify every linked artifact.
-Report `current`, `missing`, `stale`, or `unknown` with the returned `reasons`, candidate basis, and `lastVerifiedUpdateUtc`.
-`persisted` reports observed existence, not a valid or safe resume point; `lastVerifiedUpdateUtc` is the capture timestamp, not a test-pass time.
-An old unchanged note can still be current for its observed candidate; a recent save does not prove that all verification is current.
-
-For one explicitly approved local check, use its absolute native executable path and argument array:
+Run `$agentKitRoot\tools\clerk\clerk.ps1` from the stable AgentKit source checkout in PowerShell 7, not relative to an assumed worker path.
+Use private destinations under existing parents outside source checkouts; no destination, job or owner is inferred.
+Pass `-Json` and check both the exit code and the envelope's `ok` and `error.code`.
 
 ```powershell
-$verification = & "$agentKitRoot\tools\clerk\Invoke-LocalVerification.ps1" `
-    -Worktree $worktree -Executable $approvedExecutable -ArgumentList $approvedArguments `
-    -EvidenceDirectory $newEvidenceDirectory
+$clerk = "$agentKitRoot\tools\clerk\clerk.ps1"
+& $clerk verify -Worktree $worktree -Executable $approvedExecutable -ArgumentList $approvedArguments -Evidence $newEvidenceDirectory -Json
+& $clerk save -Path $mementoPath -Draft $draftPath -Worktree $worktree -Json
+& $clerk status -Path $mementoPath -Job $jobId -Json
+& $clerk show -Path $mementoPath -Json
 ```
 
-`$newEvidenceDirectory` must be an explicitly authorized new directory with an existing parent outside source checkouts.
-After successful preflight, the helper writes `verification.json`, `stdout.log`, and `stderr.log`, including captured failed or blocked execution.
-Preflight failures execute nothing and do not produce a verification record.
-A failed check, failed launch, or zero-exit check that changes the covered candidate throws; retain the evidence and report the failure or stale basis.
-Inspect `outcome` and `freshness` separately, and reference the evidence in the authored note.
-The candidate fingerprint covers Git HEAD/index and tracked plus non-ignored untracked file bytes, not ignored content or external dependencies.
-Unsupported or uncertain content is unknown, and concurrent writers remain a coverage gap; the helper is not an isolation mechanism.
+Keep the `revision` that `save` or `show` returns. To update, read the memento, reconcile it, and save with `-ExpectedRevision`.
+`stale_revision` or `identity_mismatch` is a refusal to resolve, not permission to overwrite or retry blindly.
+A version 1 checkpoint is never updated; start a new memento at a new location.
+
+`status` reports the handoff as `current`, `stale` or `unknown`, and each check's coverage.
+Only a `passed` check with `current` coverage verifies the live code. `stale`, `unverified` and `unknown` are gaps to report, not passes.
+A new save never makes an older pass current, and a current handoff does not prove the worker is idle or the work is accepted.
+
+`verify` runs one approved command once, with no shell and no time limit, and keeps its evidence even when it fails.
+A nonzero exit with `verification_unsuccessful` means failed, blocked, stale or unobserved; report it with the evidence path.
+The fingerprint covers Git HEAD, the index and tracked plus non-ignored untracked file bytes, not ignored content or external dependencies.
 Do not run another check, install prerequisites, or change commands without the job's authority.
-There is no timeout or worker supervision; after interruption, reconcile the actual process state before retrying.
+After an interruption, reconcile the actual process state before retrying.
 
 ## Finish
 
-Name the saved checkpoint and give a short resume pointer containing only real, reachable artifacts.
+Name the saved memento and its revision, and give a short resume pointer containing only real, reachable artifacts.
 State the unfinished action or blocker and any information that could not be persisted.
 If a referenced artifact belongs to another worktree or needs special access, say so.
 If nothing was written, say "not persisted" rather than implying durable capture.
 
-Check coverage against the actual authorized checkpoint and evidence locations, not the number of saves.
+Check coverage against the actual authorized memento and evidence locations, not the number of saves.
 Report missing, stale, unavailable, or unverified records explicitly.
 Saving a current resume note does not make earlier verification current or turn a failed check into a pass.
 Keep required handoff artifacts outside a checkout that may be removed, or disclose that they will not survive its removal.
 
 A fresh session must recheck current workspace and worker state before acting.
-The checkpoint is evidence-backed context, not permission to repeat commands or proof that the repository has not changed.
+The memento is evidence-backed context, not permission to repeat commands or proof that the repository has not changed.

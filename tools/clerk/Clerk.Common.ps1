@@ -1,12 +1,164 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Shared path, checkpoint and candidate observations for the Clerk helpers.
+Shared path, record, evidence and candidate functions for the clerk command.
 .DESCRIPTION
-Checkpoint records hold an authored note and its candidate fingerprint.
+A memento holds an authored handoff and the candidate Clerk observed when saving it.
 Candidate records distinguish observed content from unknown coverage; ignored and external inputs remain outside the fingerprint.
-These helpers do not discover jobs, run project checks or authorize writes.
+These functions do not discover jobs, run project checks or authorize writes.
 #>
+
+$script:ClerkSchemaPath = Join-Path $PSScriptRoot 'memento.schema.json'
+$script:ClerkComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+
+<#
+.SYNOPSIS
+Creates an error carrying the contract code, the process exit code and optional result data.
+#>
+function New-ClerkError([string]$Code, [string]$Message, [int]$ExitCode, $Data = $null) {
+    $exception = [InvalidOperationException]::new($Message)
+    $exception.Data['clerkCode'] = $Code
+    $exception.Data['clerkExit'] = $ExitCode
+    $exception.Data['clerkData'] = $Data
+    return $exception
+}
+
+<#
+.SYNOPSIS
+Runs one step and reports any plain failure under the given contract code; errors that already carry a code pass through.
+#>
+function Invoke-ClerkStep([string]$Code, [int]$ExitCode, [scriptblock]$Step) {
+    try {
+        & $Step
+    } catch {
+        if ($_.Exception.Data.Contains('clerkCode')) {
+            throw
+        }
+
+        throw (New-ClerkError $Code $_.Exception.Message $ExitCode)
+    }
+}
+
+# Newer PowerShell versions infer JSON dates unless told to preserve authored strings.
+function ConvertFrom-ClerkJson([string]$Text) {
+    $options = @{ AsHashtable = $true; ErrorAction = 'Stop' }
+    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) {
+        $options.DateKind = 'String'
+    }
+
+    return ConvertFrom-Json -InputObject $Text @options
+}
+
+function Get-ClerkRevision([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
+function Test-ClerkSamePath([string]$Left, [string]$Right) {
+    return $Left.TrimEnd('\', '/').Equals($Right.TrimEnd('\', '/'), $script:ClerkComparison)
+}
+
+<#
+.SYNOPSIS
+Validates a complete memento against the version 2 schema and returns the reasons it fails, or an empty list.
+#>
+function Get-ClerkMementoProblems([string]$Json) {
+    $problems = $null
+    $valid = $Json | Test-Json -SchemaFile $script:ClerkSchemaPath -ErrorAction SilentlyContinue -ErrorVariable problems
+    if ($valid) {
+        return @()
+    }
+
+    return @($problems | ForEach-Object { $_.Exception.Message })
+}
+
+<#
+.SYNOPSIS
+Reads the record at a path as a version 2 memento or a version 1 legacy checkpoint.
+.DESCRIPTION
+Anything else, including an unparseable file or a memento that fails the schema, is reported as unsupported_record.
+The revision is the SHA-256 of the file's bytes.
+#>
+function Read-ClerkRecord([string]$Path) {
+    try {
+        $text = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+        $revision = Get-ClerkRevision $Path
+        $record = ConvertFrom-ClerkJson $text
+    } catch {
+        throw (New-ClerkError 'unsupported_record' "Record could not be read as JSON: '$Path'. $($_.Exception.Message)" 4)
+    }
+
+    if ($record -isnot [Collections.IDictionary]) {
+        throw (New-ClerkError 'unsupported_record' "Record is not a JSON object: '$Path'." 4)
+    }
+
+    if ($record['schemaVersion'] -eq 1) {
+        return @{ kind = 'legacy'; record = $record; revision = $revision }
+    }
+
+    $problems = @(Get-ClerkMementoProblems $text)
+    if ($problems.Count) {
+        throw (New-ClerkError 'unsupported_record' "Record is not a valid version 2 memento: '$Path'. $($problems -join ' ')" 4)
+    }
+
+    return @{ kind = 'memento'; record = $record; revision = $revision }
+}
+
+<#
+.SYNOPSIS
+Takes the cooperating-writer lock beside a memento. The empty lock file stays in place.
+#>
+function Open-ClerkLock([string]$Path) {
+    $lockPath = "$Path.lock"
+    Assert-ClerkUnlinkedPath $lockPath
+    return [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+}
+
+<#
+.SYNOPSIS
+Replaces a file with new content through a flushed temporary sibling, then confirms the content by reading it back.
+.DESCRIPTION
+Call while holding the lock. An existing file must still have the expected revision.
+A failed replacement leaves the previous file intact; a failed readback is reported as unverified persistence.
+#>
+function Write-ClerkFileAtomically([string]$Path, [string]$Content, [string]$ExpectedRevision) {
+    $temporary = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        $stream = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Content)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        } finally {
+            $stream.Dispose()
+        }
+
+        $exists = [IO.File]::Exists($Path)
+        if ($exists -and (Get-ClerkRevision $Path) -ne $ExpectedRevision) {
+            throw (New-ClerkError 'stale_revision' "The memento changed during the save; nothing was overwritten: '$Path'." 3)
+        }
+
+        try {
+            [IO.File]::Move($temporary, $Path, $exists)
+            $temporary = $null
+        } catch {
+            throw (New-ClerkError 'write_failed' "The memento could not be replaced; the previous file is intact: $($_.Exception.Message)" 4)
+        }
+
+        try {
+            $readback = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+        } catch {
+            $readback = $null
+        }
+
+        if ($readback -cne $Content) {
+            throw (New-ClerkError 'persistence_unverified' "The memento was written but its content could not be confirmed: '$Path'." 4)
+        }
+    } finally {
+        if ($temporary -and [IO.File]::Exists($temporary)) {
+            [IO.File]::Delete($temporary)
+        }
+    }
+}
 
 function Resolve-ClerkPath([string]$Path, [string]$Name) {
     if ([string]::IsNullOrWhiteSpace($Path)) {
@@ -50,7 +202,7 @@ function Assert-ClerkUnlinkedPath([string]$Path) {
 
 <#
 .SYNOPSIS
-Requires an existing private parent; source checkouts and linked ancestry cannot receive runtime notes or logs.
+Requires an existing private parent; source checkouts and linked ancestry cannot receive mementos or evidence.
 #>
 function Assert-ClerkDestination([string]$Path, [string]$Worktree) {
     Assert-ClerkUnlinkedPath $Path
@@ -65,7 +217,7 @@ function Assert-ClerkDestination([string]$Path, [string]$Worktree) {
     foreach ($source in @($Worktree, $toolCheckout)) {
         $prefix = $source.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
         if ($Path.Equals($source, $comparison) -or $Path.StartsWith($prefix, $comparison)) {
-            throw "Runtime checkpoints and evidence must stay outside source checkouts: '$Path'."
+            throw "Mementos and evidence must stay outside source checkouts: '$Path'."
         }
     }
 
@@ -73,7 +225,7 @@ function Assert-ClerkDestination([string]$Path, [string]$Worktree) {
     $current = $parent
     while ($current) {
         if ($null -ne (Get-ClerkItem (Join-Path $current '.git'))) {
-            throw "Runtime checkpoints and evidence must stay outside Git checkouts: '$Path'."
+            throw "Mementos and evidence must stay outside Git checkouts: '$Path'."
         }
 
         $current = [IO.Path]::GetDirectoryName($current)
@@ -87,37 +239,6 @@ function Get-ClerkTextHash([AllowEmptyString()][string]$Text) {
     } finally {
         $stream.Dispose()
     }
-}
-
-<#
-.SYNOPSIS
-Reads one versioned note, rejecting incomplete records and manual text edits rather than replacing them.
-#>
-function Read-ClerkCheckpoint([string]$Path) {
-    $text = Get-Content -LiteralPath $Path -Raw -Encoding utf8
-
-    # Newer PowerShell versions infer JSON dates unless told to preserve authored strings.
-    $jsonOptions = @{ AsHashtable = $true; ErrorAction = 'Stop' }
-    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) {
-        $jsonOptions.DateKind = 'String'
-    }
-
-    $record = ConvertFrom-Json -InputObject $text @jsonOptions
-    if ($record -isnot [Collections.IDictionary] -or $record.schemaVersion -ne 1) {
-        throw "Unsupported checkpoint schema in '$Path'; existing content was not replaced."
-    }
-
-    if ([string]::IsNullOrWhiteSpace($record.owner) -or [string]::IsNullOrWhiteSpace($record.worktree) -or
-        [string]::IsNullOrWhiteSpace($record.note) -or -not $record.savedAtUtc -or
-        $record.candidate -isnot [Collections.IDictionary]) {
-        throw "Incomplete checkpoint metadata in '$Path'; existing content was not replaced."
-    }
-
-    if ($record.noteSha256 -ne (Get-ClerkTextHash $record.note)) {
-        throw "The authored note was edited outside this helper: '$Path'. Preserve it and use a new authorized path."
-    }
-
-    return @{ record = $record; sha256 = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 }
 
 <#

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentKit memento, version 2",
+  "description": "The current handoff record for one job. See specs/001-memento-record/contracts/memento.md for the meaning of each field.",
+  "type": "object",
+  "required": [
+    "schemaVersion", "jobId", "owner", "savedAtUtc", "assignment", "candidate",
+    "worker", "status", "blockers", "nextAction", "note", "checks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "jobId": { "$ref": "#/$defs/text" },
+    "owner": { "$ref": "#/$defs/text" },
+    "savedAtUtc": { "$ref": "#/$defs/utcTimestamp" },
+    "assignment": {
+      "type": "object",
+      "required": ["kind", "reference", "scope", "authority", "limits"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["task", "experiment"] },
+        "reference": { "$ref": "#/$defs/text" },
+        "scope": { "$ref": "#/$defs/text" },
+        "authority": { "$ref": "#/$defs/text" },
+        "limits": { "$ref": "#/$defs/text" }
+      }
+    },
+    "candidate": { "$ref": "#/$defs/candidate" },
+    "worker": {
+      "type": "object",
+      "required": ["state"],
+      "additionalProperties": false,
+      "properties": {
+        "state": { "enum": ["active", "stopped", "unknown"] },
+        "sessionId": { "$ref": "#/$defs/text" },
+        "leaseId": { "$ref": "#/$defs/text" },
+        "reason": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "state": { "const": "unknown" } } },
+      "then": { "required": ["reason"] }
+    },
+    "status": { "enum": ["in-progress", "blocked", "failed", "stopped", "candidate-ready"] },
+    "blockers": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "nextAction": { "$ref": "#/$defs/text" },
+    "note": { "$ref": "#/$defs/text" },
+    "checks": {
+      "type": "object",
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": { "$ref": "#/$defs/check" }
+    }
+  },
+  "if": { "properties": { "status": { "const": "blocked" } } },
+  "then": { "properties": { "blockers": { "minItems": 1 } } },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
+    "windowsPath": { "type": "string", "pattern": "^([A-Za-z]:\\\\|\\\\\\\\)" },
+    "utcTimestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|\\+00:00)$" },
+    "candidate": {
+      "description": "The observed state of the job's worktree. An unknown observation keeps the handoff readable but makes no claim about the code.",
+      "type": "object",
+      "required": ["worktree", "repository", "state", "fingerprint"],
+      "additionalProperties": false,
+      "properties": {
+        "worktree": { "$ref": "#/$defs/windowsPath" },
+        "repository": { "type": ["string", "null"], "pattern": "\\S" },
+        "state": { "enum": ["observed", "unknown"] },
+        "fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "reasons": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+      },
+      "if": { "properties": { "state": { "const": "observed" } } },
+      "then": {
+        "properties": {
+          "repository": { "type": "string" },
+          "fingerprint": { "$ref": "#/$defs/sha256" }
+        }
+      },
+      "else": {
+        "required": ["reasons"],
+        "properties": {
+          "fingerprint": { "type": "null" },
+          "reasons": { "minItems": 1 }
+        }
+      }
+    },
+    "check": {
+      "description": "The latest known attempt for one agreed check. Only an observed entry records an outcome.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["source", "path", "sha256", "outcome", "attemptedAtUtc", "testedFingerprint"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "observed" },
+            "path": { "$ref": "#/$defs/windowsPath" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "outcome": { "enum": ["passed", "failed", "blocked"] },
+            "attemptedAtUtc": { "$ref": "#/$defs/utcTimestamp" },
+            "testedFingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+            "reason": { "$ref": "#/$defs/text" }
+          },
+          "if": { "properties": { "testedFingerprint": { "type": "null" } } },
+          "then": { "required": ["reason"] }
+        },
+        {
+          "type": "object",
+          "required": ["source"],
+          "additionalProperties": false,
+          "properties": { "source": { "const": "not-run" } }
+        },
+        {
+          "type": "object",
+          "required": ["source", "reporter", "claim"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "reported-only" },
+            "reporter": { "$ref": "#/$defs/text" },
+            "claim": { "$ref": "#/$defs/text" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["source", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "missing" },
+            "reason": { "$ref": "#/$defs/text" }
+          }
+        }
+      ]
+    }
+  }
+}

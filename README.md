@@ -8,10 +8,10 @@ A personal collection of tools, agents, skills, and instructions to support agen
 | --- | --- |
 | **chief** | **Coordinates the work.** Delegation, orchestration and supervision. Agent profile in `agents/chief.agent.md`. |
 | **ranger** | **Maintains the workspaces.** Worktree provisioning and lifecycle management. CLI in `tools/ranger/`, skill in `skills/ranger/`. |
-| **clerk** | **Maintains the records.** Session state, checkpoints, recovery, reporting and handover. Helpers in `tools/clerk/`, skill in `skills/clerk/`. |
+| **clerk** | **Maintains the records.** Session state, checkpoints, recovery, reporting and handover. `clerk` command in `tools/clerk/`, skill in `skills/clerk/`. |
 
-A *memento*, the record Clerk keeps for each job, and a bounded unattended *night shift* mode for Chief are planned but not implemented.
-Today Clerk saves that record as a checkpoint.
+At each checkpoint, Clerk saves a *memento*, the record it keeps for each job, defined in `tools/clerk/memento.schema.json`.
+A bounded unattended *night shift* mode for Chief is planned but not implemented.
 See [the agentic workflow design and roadmap](docs/agentic-workflow.md) for how the components fit together and what comes next.
 
 ## Structure
@@ -229,11 +229,12 @@ The Ranger tests additionally require PowerShell 7.
 Packing creates `AgentKit.Ranger`; it does not install the tool.
 Use the tool README for installation, CLI/JSON examples, exit codes, and limitations.
 
-[Clerk's helpers](tools/clerk/README.md) require PowerShell 7 and explicit, authorized private destinations.
-`Save-Checkpoint.ps1` preserves the authored resume note and observed candidate; `Get-CheckpointStatus.ps1` checks that one named record.
-`Invoke-LocalVerification.ps1` runs one approved native command and records its candidate basis, exit code, and separate output logs.
-Use a new evidence directory with an existing parent outside source checkouts.
-Missing or stale evidence remains visible; these helpers do not schedule capture, discover all checkpoints, or apply instruction proposals.
+[Clerk](tools/clerk/README.md) is one PowerShell 7 script, `tools/clerk/clerk.ps1`, with four commands.
+`clerk save` turns a draft into a validated memento, reading each check's result from its evidence file.
+`clerk show` reads a memento without the worktree, and `clerk status` reports whether the handoff and each check still cover the live code.
+`clerk verify` runs one approved native command once and keeps its exit code, separate output logs and code fingerprints.
+Mementos and evidence need explicit, authorized private destinations outside source checkouts.
+Clerk does not schedule capture, discover other jobs, or apply instruction proposals.
 The `clerk` skill shows the handoff workflow without replacing Spec Kit task state.
 
 ## Validate the installer

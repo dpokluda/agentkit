@@ -34,8 +34,8 @@ They should not require a "remember this" request every time, nor produce an eve
 | --- | --- | --- |
 | **Chief** | Coordinates the work: delegation, orchestration, and supervision. | [Agent profile](../agents/chief.agent.md); uses the host's native sessions for workers. |
 | **Ranger** | Maintains the workspaces: worktree provisioning and lifecycle management. | [`ranger` CLI](../tools/ranger/README.md): inventory, allocation, and leases. Cleanup is planned. |
-| **Clerk** | Maintains the records: session state, checkpoints, recovery, reporting, and handover. | [PowerShell helpers](../tools/clerk/README.md): save and inspect a checkpoint, record one local check. |
-| **Memento** | The record Clerk preserves for a job. | Planned; today's checkpoint record is its starting point. |
+| **Clerk** | Maintains the records: session state, checkpoints, recovery, reporting, and handover. | [`clerk` command](../tools/clerk/README.md): save, show and check a memento, and record one local check. |
+| **Memento** | The record Clerk preserves for a job. | [Version 2](../tools/clerk/memento.schema.json), written by `clerk save`. |
 | **Night Shift** | A bounded, unattended mode of Chief. | Planned. |
 
 Worker execution, local verification, and instruction improvement are capabilities of these components, not separate tools.
@@ -77,34 +77,12 @@ When the feature ships, mark it done here and keep the tool README current.
 | --- | --- |
 | Ranger inventory: registration, list, inspect | Done |
 | Ranger managed allocation: bounded pool, durable leases, retained release | Done |
-| Clerk and Memento | Next |
+| [Memento handoff record](../specs/001-memento-record/spec.md) | Done: contract in `tools/clerk/memento.schema.json` |
+| [Clerk commands](../specs/002-clerk-commands/spec.md) | Done: `tools/clerk/clerk.ps1` replaces the helper scripts |
 | Ranger cleanup | Planned |
 | Chief worker runner | Planned |
 | Instruction improvement | Planned |
 | Night Shift | Planned; depends on the runner and on Clerk and Memento |
-
-### Clerk and Memento
-
-Goal: a fresh session can resume a job from its memento alone and tell which checks still cover the code under review.
-
-- **Commands:** `clerk save`, `clerk show`, `clerk status`, and `clerk verify` replace the three helper scripts, and the saved record becomes the memento.
-  This changes Clerk's contract and the `--checkpoint` naming in Ranger.
-- **What a memento is:** a current resume note with references to actual work and evidence.
-  It is not a code backup, a conversation archive, or a restoration of hidden model state.
-- **Content:** job and scope, actual worktree and revision basis, completed and remaining tasks, decisions and reasons, verification, blockers, and next action.
-  Link authoritative artifacts rather than copying them, and record whether evidence was observed, reported by a worker, stale, or unavailable.
-- **Evidence freshness:** a memento lists the verification records it relies on.
-  On status and resume, Clerk compares each record's tested fingerprint with the current checkout.
-  For example, tests pass on code A, a worker edits it to B, and saves a new memento: the memento is current, but the test evidence is stale.
-- **Verification records:** working directory, command, timing, exit code, outcome, log references, and the candidate covered.
-  Passed, failed, blocked, not run, and stale stay separate.
-- **Coverage:** report owner, location, last verified update, candidate and evidence basis, and missing or stale state for each job.
-  The number of saves is not coverage, and no numbered snapshot archive is needed.
-- **Destination:** chosen once per job from explicit authorization or an established convention; otherwise report "not persisted".
-  A default location is not settled.
-- **Capture:** Chief requests a checkpoint at a slice boundary, consequential decision, blocker, or handoff.
-  A model-followed instruction is not a coded guarantee; claim automatic capture only after a supported host integration exists.
-- **Simplicity:** no server, database, or daemon.
 
 ### Ranger cleanup
 
@@ -180,7 +158,7 @@ Goal: before stepping away, the developer gives Chief an approved task list or e
 - Depends on the worker runner and on Clerk and Memento.
 - Requires enforceable limits and explicit stopping rules; a failed check or unclear requirement stops the job and records the blocker.
 - The morning result is a preserved worktree, honest verification logs, and a memento with decisions and tradeoffs.
-- Verification needs a timeout first; Clerk's current verification helper waits indefinitely.
+- Verification needs a time limit first; `clerk verify` currently waits for the command to finish.
 - Rehearse discovery, local checks, and the host's permission boundaries before the first unattended run.
 
 ### Test cases to cover
@@ -202,7 +180,7 @@ Real-agent smoke checks need an approved provider and explicitly bounded executi
 
 | Decision | Current baseline |
 | --- | --- |
-| Memento destination and capture hooks | Chosen per job from explicit authorization; host event support is not assumed. |
+| Ranger handoff reference | `--checkpoint` already accepts a path. A future `--memento` rename needs a decision on existing callers, results and saved catalogs. |
 | App metadata bridge | Use supported host tools when available; standalone output tolerates unknown session metadata. |
 | Branch and detached acquisition | New task branch from an explicit base only; no forced branch reuse. |
 | Remote freshness and squash reconciliation | Offline inventory is valid; unproven preservation stays retained. |

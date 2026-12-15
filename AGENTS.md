@@ -21,7 +21,7 @@ Its workflow components are Chief, which coordinates the work, Ranger, which mai
 - `skills/`: skills, including `ranger/` and `clerk/`.
 - `instructions/`: `GLOBAL.md`, `OPINIONS.md`, and `VOICE.md`, which the installer links into agent profiles.
 - `tools/ranger/`: the `ranger` CLI (C#, .NET 10).
-- `tools/clerk/`: Clerk's PowerShell helpers.
+- `tools/clerk/`: the `clerk` command (`clerk.ps1`) and the memento schema.
 - `tools/specify/`: scripts that install, check, and update the Specify CLI and this repository's Spec Kit files.
 - `scripts/Install-AgentKit.ps1`: links this content into Copilot and Claude profiles.
 - `tests/`: `Ranger.Tests` (xUnit), `Clerk.Tests.ps1`, and `Install-AgentKit.Tests.ps1`.
