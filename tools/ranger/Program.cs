@@ -198,8 +198,16 @@ internal static class Program
                     await output.WriteLineAsync($"Pool: {registration.PoolRoot}; max slots: {registration.MaxSlots}");
                     break;
                 case LimitChange change:
-                    await output.WriteLineAsync($"Repository {change.Name}; pool: {change.PoolRoot}");
-                    await output.WriteLineAsync($"Max slots: {change.PreviousMaxSlots} -> {change.MaxSlots}; highest slot in use: {change.HighestSlot}");
+                    if (change.MaxSlots == change.PreviousMaxSlots)
+                    {
+                        await output.WriteLineAsync($"Limit for {change.Name} remains {change.MaxSlots}.");
+                    }
+                    else
+                    {
+                        var direction = change.MaxSlots > change.PreviousMaxSlots ? "raised" : "lowered";
+                        await output.WriteLineAsync(
+                            $"Limit for {change.Name} {direction} from {change.PreviousMaxSlots} to {change.MaxSlots}.");
+                    }
                     break;
                 case AcquisitionResult acquisition:
                     await output.WriteLineAsync($"{acquisition.WorkspaceId}  {acquisition.State}  {acquisition.Path}");
