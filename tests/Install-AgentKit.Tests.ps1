@@ -11,7 +11,7 @@ if ($IsWindows) {
 }
 
 $repoRoot = Split-Path -Path $PSScriptRoot -Parent
-$testRoot = Join-Path ([IO.Path]::GetTempPath()) "AgentKit Installer Tests-$([guid]::NewGuid().ToString('N'))"
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) "AgentKit Installer Test's-$([guid]::NewGuid().ToString('N'))"
 $checkout = Join-Path $testRoot 'checkout'
 $homeRoot = Join-Path $testRoot 'user home'
 $fakeBin = Join-Path $testRoot 'fake bin'
@@ -20,6 +20,7 @@ $originalEnvironment = @{
     HOME = $env:HOME
     SHELL = $env:SHELL
     ZDOTDIR = $env:ZDOTDIR
+    XDG_CONFIG_HOME = $env:XDG_CONFIG_HOME
     PATH = $env:PATH
     AGENTKIT_PUBLISH_LOG = $env:AGENTKIT_PUBLISH_LOG
     AGENTKIT_DOTNET_ARGS = $env:AGENTKIT_DOTNET_ARGS
@@ -64,7 +65,8 @@ function Set-TestEnvironment([string]$HomePath, [string]$Shell) {
     $env:HOME = $HomePath
     $env:SHELL = $Shell
     $env:ZDOTDIR = $null
-    $env:PATH = "$fakeBin`:$($originalEnvironment.PATH)"
+    $env:XDG_CONFIG_HOME = Join-Path $HomePath '.config'
+    $env:PATH = "$fakeBin`:/usr/bin:/bin:/usr/sbin:/sbin"
     $env:AGENTKIT_PUBLISH_LOG = Join-Path $testRoot 'publish.log'
     $env:AGENTKIT_DOTNET_ARGS = Join-Path $testRoot 'dotnet.args'
     $env:AGENTKIT_PWSH_ARGS = Join-Path $testRoot 'pwsh.args'
@@ -84,7 +86,8 @@ function Invoke-IsolatedInstaller([string]$HomePath, [string]$Shell, [string[]]$
     $env:HOME = $originalEnvironment.HOME
     $env:SHELL = $Shell
     $env:ZDOTDIR = $null
-    $env:PATH = "$fakeBin`:$($originalEnvironment.PATH)"
+    $env:XDG_CONFIG_HOME = $originalEnvironment.XDG_CONFIG_HOME
+    $env:PATH = "$fakeBin`:/usr/bin:/bin:/usr/sbin:/sbin"
     $env:AGENTKIT_PUBLISH_LOG = Join-Path $testRoot 'publish.log'
     $output = & $pwsh -NoLogo -NoProfile -NonInteractive -File $installer -ContentRoot $repoRoot -HomeRoot $HomePath @Arguments 2>&1
     return [pscustomobject]@{ Exit = $LASTEXITCODE; Output = ($output -join "`n") }
@@ -184,6 +187,102 @@ try {
         exit 0
     }
 
+    Test-Case 'Commands in a shared bin work without shell profile changes' {
+        $binHome = Join-Path $testRoot 'home-common-bin'
+        [void][IO.Directory]::CreateDirectory((Join-Path $binHome '.config/powershell'))
+        $profileFile = Join-Path $binHome '.config/powershell/profile.ps1'
+        $originalProfile = "`$env:AGENTKIT_USER_PROFILE_TEST = 'preserved'`n"
+        [IO.File]::WriteAllText($profileFile, $originalProfile)
+        $installed = Invoke-Installer $binHome '/bin/fish'
+        Assert ($installed.Exit -eq 0) "Install with an unrecognized shell failed: $($installed.Output)"
+        Assert ($installed.Output -match 'not on this process.s PATH' -and $installed.Output -match 'fish_add_path') `
+            "Missing PATH guidance was not shown: $($installed.Output)"
+        $bin = Join-Path $binHome '.local/bin'
+        Assert ((Test-Path -LiteralPath (Join-Path $bin 'ranger'))) 'Ranger was not installed in the user bin.'
+        Assert ((Test-Path -LiteralPath (Join-Path $bin 'clerk'))) 'Clerk was not installed in the user bin.'
+        Assert ([IO.File]::ReadAllText($profileFile) -ceq $originalProfile) 'Install changed the PowerShell profile.'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $binHome '.bashrc'))) 'Install created a Bash profile.'
+        $env:PATH = "$bin`:$env:PATH"
+        $command = '$ErrorActionPreference = "Stop"; (Get-Command ranger -CommandType Application).Source; (Get-Command clerk -CommandType Application).Source'
+        $found = & $pwsh -NoLogo -NoProfile -NonInteractive -Command $command 2>&1
+        Assert ($LASTEXITCODE -eq 0 -and ($found -join "`n").Contains((Join-Path $bin 'ranger'))) "Fresh PowerShell failed: $($found -join "`n")"
+        & (Join-Path $bin 'ranger') 'arg with spaces'
+        Assert ($LASTEXITCODE -eq 0 -and ([IO.File]::ReadAllText($env:AGENTKIT_DOTNET_ARGS)).Contains('arg with spaces')) `
+            'Installed Ranger entry point did not forward arguments.'
+        & (Join-Path $bin 'clerk') 'argument with spaces'
+        Assert ($LASTEXITCODE -eq 0 -and ([IO.File]::ReadAllText($env:AGENTKIT_PWSH_ARGS)).Contains('argument with spaces')) `
+            'Installed Clerk entry point did not forward arguments.'
+        $env:AGENTKIT_RANGER_EXIT = '3'
+        & (Join-Path $bin 'ranger') 'failure'
+        Assert ($LASTEXITCODE -eq 3) 'Installed Ranger entry point did not propagate failure.'
+        $env:AGENTKIT_PWSH_EXIT = '4'
+        & (Join-Path $bin 'clerk') 'failure'
+        Assert ($LASTEXITCODE -eq 4) 'Installed Clerk entry point did not propagate failure.'
+        $reinstalled = Invoke-Installer $binHome '/bin/fish' @('-Force')
+        Assert ($reinstalled.Exit -eq 0) "Repeat install failed: $($reinstalled.Output)"
+        $cleared = Invoke-Installer $binHome '/bin/fish' @('-Clear')
+        Assert ($cleared.Exit -eq 0) "Clear failed: $($cleared.Output)"
+        Assert (-not (Test-Path -LiteralPath (Join-Path $bin 'ranger'))) 'Clear left the installed command.'
+        Assert ([IO.File]::ReadAllText($profileFile) -ceq $originalProfile) 'Clear changed unrelated PowerShell profile content.'
+    }
+
+    Test-Case 'Existing unrelated command is protected' {
+        $binHome = Join-Path $testRoot 'home-bin-conflict'
+        $bin = Join-Path $binHome '.local/bin'
+        [void][IO.Directory]::CreateDirectory($bin)
+        $otherRanger = Join-Path $bin 'ranger'
+        [IO.File]::WriteAllText($otherRanger, 'user-owned command')
+        $installed = Invoke-Installer $binHome '/bin/bash' @('-Force')
+        Assert ($installed.Exit -ne 0) 'Installer overwrote a conflicting command.'
+        Assert ([IO.File]::ReadAllText($otherRanger) -ceq 'user-owned command') 'Installer changed a conflicting command.'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $binHome 'agentkit'))) 'Conflict was detected after profile changes.'
+    }
+
+    Test-Case 'Unrecorded link and changed owned link are protected' {
+        $binHome = Join-Path $testRoot 'home-bin-ownership'
+        $bin = Join-Path $binHome '.local/bin'
+        [void][IO.Directory]::CreateDirectory($bin)
+        $rangerLink = Join-Path $bin 'ranger'
+        New-Item -ItemType SymbolicLink -Path $rangerLink -Target (Join-Path $checkout 'tools/ranger/ranger') | Out-Null
+        $installed = Invoke-Installer $binHome '/bin/bash'
+        Assert ($installed.Exit -ne 0) 'Installer adopted an unrecorded user link.'
+        Assert ((Get-Item -LiteralPath $rangerLink -Force).LinkType -eq 'SymbolicLink') 'Installer removed the user link.'
+        [IO.File]::Delete($rangerLink)
+
+        $installed = Invoke-Installer $binHome '/bin/bash'
+        Assert ($installed.Exit -eq 0) "Install failed: $($installed.Output)"
+        [IO.File]::Delete($rangerLink)
+        [IO.File]::WriteAllText($rangerLink, 'user replacement')
+        $clear = Invoke-Installer $binHome '/bin/bash' @('-Clear')
+        Assert ($clear.Exit -ne 0) 'Clear accepted a changed owned command.'
+        Assert ([IO.File]::ReadAllText($rangerLink) -ceq 'user replacement') 'Clear changed a user replacement.'
+        Assert ((Test-Path -LiteralPath (Join-Path $binHome 'agentkit'))) 'Clear partially removed profile links before refusing.'
+    }
+
+    Test-Case 'Clear removes legacy blocks without a command record' {
+        $legacyHome = Join-Path $testRoot 'home-legacy-only'
+        [void][IO.Directory]::CreateDirectory($legacyHome)
+        $legacyPath = Join-Path $legacyHome '.bashrc'
+        [IO.File]::WriteAllText($legacyPath, "# Before`n# >>> AgentKit managed PATH v1 >>>`nexport PATH=/legacy`n# <<< AgentKit managed PATH v1 <<<`n# After`n")
+        $clear = Invoke-Installer $legacyHome '/bin/bash' @('-Clear')
+        Assert ($clear.Exit -eq 0) "Legacy clear failed: $($clear.Output)"
+        Assert ([IO.File]::ReadAllText($legacyPath) -ceq "# Before`n# After`n") 'Legacy clear changed unrelated content.'
+    }
+
+    Test-Case 'Corrupt command ownership record is refused before clear' {
+        $binHome = Join-Path $testRoot 'home-corrupt-record'
+        [void][IO.Directory]::CreateDirectory($binHome)
+        $installed = Invoke-Installer $binHome '/bin/bash'
+        Assert ($installed.Exit -eq 0) "Install failed: $($installed.Output)"
+        $record = Join-Path $binHome '.local/share/agentkit/command-install.json'
+        [IO.File]::WriteAllText($record, '{ invalid')
+        $clear = Invoke-Installer $binHome '/bin/bash' @('-Clear')
+        Assert ($clear.Exit -ne 0) 'Clear accepted a corrupt ownership record.'
+        Assert ((Test-Path -LiteralPath (Join-Path $binHome 'agentkit'))) 'Clear partially removed profile links before refusing.'
+        Assert ((Test-Path -LiteralPath (Join-Path $binHome '.local/bin/ranger'))) 'Clear removed a command before refusing.'
+        Assert ([IO.File]::ReadAllText($record) -ceq '{ invalid') 'Clear changed the corrupt record.'
+    }
+
     foreach ($shell in $availableShells) {
         $shellHome = Join-Path $testRoot "home-$($shell.Name)"
         [void][IO.Directory]::CreateDirectory($shellHome)
@@ -192,24 +291,25 @@ try {
         } else {
             Join-Path $shellHome '.bashrc'
         }
+        $legacyProfile = "# User-owned setting`nexport USER_SETUP=preserved`n# >>> AgentKit managed PATH v1 >>>`nexport PATH=`"`$PATH:/old/agentkit`"`n# <<< AgentKit managed PATH v1 <<<`n"
+        [IO.File]::WriteAllText($configFile, $legacyProfile)
 
         Test-Case "Install exposes both commands in fresh $($shell.Name) shells" {
             $first = Invoke-Installer $shellHome $shell.Path
             Assert ($first.Exit -eq 0) "Install failed: $($first.Output)"
             Assert ((Test-Path -LiteralPath (Join-Path $checkout 'tools/ranger/bin/publish/Ranger.dll'))) 'Ranger was not published.'
             $profile = Get-InstallerBlock $configFile
-            Assert ($profile -match 'AgentKit managed PATH') `
-                "The $($shell.Name) startup file has no installer-owned block. Output: $($first.Output) Profile: $profile"
+            Assert ($profile -ceq $legacyProfile) 'Install changed an existing shell startup file.'
             if ($shell.Name -eq 'bash') {
-                Assert ((Get-InstallerBlock (Join-Path $shellHome '.profile')).Contains('AgentKit managed PATH')) `
-                    'Bash login startup file has no installer-owned block.'
+                Assert (-not (Test-Path -LiteralPath (Join-Path $shellHome '.profile'))) 'Install created a Bash login profile.'
             }
-
-            foreach ($mode in @('-i', '-li')) {
+            $bin = Join-Path $shellHome '.local/bin'
+            $env:PATH = "$bin`:$env:PATH"
+            foreach ($mode in @('-i')) {
                 $fresh = Invoke-FreshShell $shell.Path $mode
                 Assert ($fresh.Exit -eq 0) "Fresh $($shell.Name) shell failed in mode $mode`: $($fresh.Output)"
-                Assert ($fresh.Output.Contains((Join-Path $checkout 'tools/ranger/ranger'))) 'The ranger command did not resolve to the checkout launcher.'
-                Assert ($fresh.Output.Contains((Join-Path $checkout 'tools/clerk/clerk'))) 'The clerk command did not resolve to the checkout launcher.'
+                Assert ($fresh.Output.Contains((Join-Path $bin 'ranger'))) 'The ranger command did not resolve to the user bin.'
+                Assert ($fresh.Output.Contains((Join-Path $bin 'clerk'))) 'The clerk command did not resolve to the user bin.'
             }
         }
 
@@ -223,7 +323,7 @@ try {
             Assert ($profileAfter -ceq $profileBefore) `
                 "Repeated install changed the shell startup block. Before: $($profileBefore | ConvertTo-Json -Compress) After: $($profileAfter | ConvertTo-Json -Compress)"
 
-            [IO.File]::AppendAllText($configFile, "`n# User-owned setting`nexport USER_SETUP=preserved`nexport PATH=`"`$PATH:/user/custom`"`n")
+            [IO.File]::AppendAllText($configFile, "export PATH=`"`$PATH:/user/custom`"`n")
             $beforeClear = [IO.File]::ReadAllText($configFile)
             $cleared = Invoke-Installer $shellHome $shell.Path @('-Clear')
             Assert ($cleared.Exit -eq 0) "Clear failed: $($cleared.Output)"
@@ -236,6 +336,96 @@ try {
         }
     }
 
+    Test-Case 'PowerShell started directly discovers commands and clear preserves its profile' {
+        $shell = $availableShells[0]
+        $profileHome = Join-Path $testRoot "PowerShell user's home"
+        $psConfig = Join-Path $profileHome '.config/powershell'
+        [void][IO.Directory]::CreateDirectory($psConfig)
+        $profileFile = Join-Path $psConfig 'profile.ps1'
+        $userContent = "`$env:AGENTKIT_USER_PROFILE_TEST = 'preserved'`n"
+        [IO.File]::WriteAllText($profileFile, $userContent)
+
+        $installed = Invoke-Installer $profileHome $shell.Path
+        Assert ($installed.Exit -eq 0) "Install failed: $($installed.Output)"
+        $profileAfterInstall = [IO.File]::ReadAllText($profileFile)
+        Assert ($profileAfterInstall -ceq $userContent) 'Install changed existing PowerShell profile content.'
+        $bin = Join-Path $profileHome '.local/bin'
+        $env:PATH = "$bin`:$env:PATH"
+        $command = '$ErrorActionPreference = "Stop"; (Get-Command ranger -CommandType Application).Source; (Get-Command clerk -CommandType Application).Source; if ($env:AGENTKIT_USER_PROFILE_TEST -ne "preserved") { exit 1 }'
+        $fresh = & $pwsh -NoLogo -NonInteractive -Command $command 2>&1
+        Assert ($LASTEXITCODE -eq 0) "Fresh PowerShell could not find the commands: $($fresh -join "`n")"
+        Assert (($fresh -join "`n").Contains((Join-Path $bin 'ranger'))) 'PowerShell resolved the wrong ranger.'
+        Assert (($fresh -join "`n").Contains((Join-Path $bin 'clerk'))) 'PowerShell resolved the wrong clerk.'
+
+        $countCommand = '($env:PATH -split ":") | Where-Object { $_ -eq $env:AGENTKIT_TEST_RANGER_PATH } | Measure-Object | Select-Object -ExpandProperty Count'
+        $env:AGENTKIT_TEST_RANGER_PATH = $bin
+        try {
+            $count = & $pwsh -NoLogo -NonInteractive -Command $countCommand 2>&1
+            Assert ($LASTEXITCODE -eq 0 -and $count -eq 1) "PowerShell duplicated the inherited Ranger path: $count"
+        } finally {
+            $env:AGENTKIT_TEST_RANGER_PATH = $null
+        }
+
+        $repeat = Invoke-Installer $profileHome $shell.Path @('-Force')
+        Assert ($repeat.Exit -eq 0) "Repeat failed: $($repeat.Output)"
+        Assert ([IO.File]::ReadAllText($profileFile) -ceq $profileAfterInstall) 'Repeated install changed the PowerShell profile.'
+        $cleared = Invoke-Installer $profileHome $shell.Path @('-Clear')
+        Assert ($cleared.Exit -eq 0) "Clear failed: $($cleared.Output)"
+        Assert ([IO.File]::ReadAllText($profileFile) -ceq $userContent) 'Clear did not restore the original PowerShell profile.'
+        $freshAfterClear = & $pwsh -NoLogo -NonInteractive -Command 'if (Get-Command ranger,clerk -CommandType Application -ErrorAction SilentlyContinue) { exit 1 }' 2>&1
+        Assert ($LASTEXITCODE -eq 0) "Clear left commands on the PATH: $($freshAfterClear -join "`n")"
+    }
+
+    Test-Case 'Malformed PowerShell profile is left alone on install and refused on clear' {
+        $shell = $availableShells[0]
+        $profileHome = Join-Path $testRoot 'home-powershell-malformed'
+        $psConfig = Join-Path $profileHome '.config/powershell'
+        [void][IO.Directory]::CreateDirectory($psConfig)
+        $profileFile = Join-Path $psConfig 'profile.ps1'
+        $content = "# >>> AgentKit managed PATH v1 >>>`n# unfinished`n"
+        [IO.File]::WriteAllText($profileFile, $content)
+        $result = Invoke-Installer $profileHome $shell.Path
+        Assert ($result.Exit -eq 0) "Install unexpectedly checked the PowerShell profile: $($result.Output)"
+        Assert ([IO.File]::ReadAllText($profileFile) -ceq $content) 'Malformed profile was changed.'
+        $clear = Invoke-Installer $profileHome $shell.Path @('-Clear')
+        Assert ($clear.Exit -ne 0 -and $clear.Output -match 'incomplete|ambiguous|marker') "Malformed profile was not refused on clear: $($clear.Output)"
+        Assert ((Test-Path -LiteralPath (Join-Path $profileHome 'agentkit'))) 'Malformed profile caused partial clear.'
+    }
+
+    Test-Case 'PowerShell as default shell works without XDG_CONFIG_HOME' {
+        $profileHome = Join-Path $testRoot 'home-powershell-default'
+        [void][IO.Directory]::CreateDirectory($profileHome)
+        Set-TestEnvironment $profileHome $pwsh
+        $env:XDG_CONFIG_HOME = $null
+        $installed = & $pwsh -NoLogo -NoProfile -NonInteractive -File $installer -ContentRoot $repoRoot -HomeRoot $profileHome 2>&1
+        Assert ($LASTEXITCODE -eq 0) "Install failed: $($installed -join "`n")"
+        $bin = Join-Path $profileHome '.local/bin'
+        $env:PATH = "$bin`:$env:PATH"
+        $fresh = & $pwsh -NoLogo -NonInteractive -Command '(Get-Command ranger -CommandType Application -ErrorAction Stop).Source' 2>&1
+        Assert ($LASTEXITCODE -eq 0 -and ($fresh -join "`n").Contains((Join-Path $bin 'ranger'))) `
+            "PowerShell did not find the user-bin command: $($fresh -join "`n")"
+        $cleared = & $pwsh -NoLogo -NoProfile -NonInteractive -File $installer -HomeRoot $profileHome -Clear 2>&1
+        Assert ($LASTEXITCODE -eq 0) "Clear failed: $($cleared -join "`n")"
+        Assert (-not (Test-Path -LiteralPath (Join-Path $profileHome '.config/powershell/profile.ps1'))) `
+            'Install created a PowerShell profile.'
+    }
+
+    Test-Case 'Linked PowerShell profile parent is untouched on install and refused on clear' {
+        $shell = $availableShells[0]
+        $profileHome = Join-Path $testRoot 'home-powershell-linked'
+        $configDir = Join-Path $profileHome '.config'
+        $targetDir = Join-Path $testRoot 'linked-powershell-target'
+        [void][IO.Directory]::CreateDirectory($configDir)
+        [void][IO.Directory]::CreateDirectory($targetDir)
+        New-Item -ItemType SymbolicLink -Path (Join-Path $configDir 'powershell') -Target $targetDir | Out-Null
+        $result = Invoke-Installer $profileHome $shell.Path
+        Assert ($result.Exit -eq 0) "Linked profile parent blocked install: $($result.Output)"
+        Assert (-not (Test-Path -LiteralPath (Join-Path $targetDir 'profile.ps1'))) 'Linked profile target was modified.'
+        $clear = Invoke-Installer $profileHome $shell.Path @('-Clear')
+        Assert ($clear.Exit -ne 0 -and $clear.Output -match 'not a real directory') "Linked profile parent was not refused on clear: $($clear.Output)"
+        Assert ((Test-Path -LiteralPath (Join-Path $profileHome 'agentkit'))) 'Linked profile parent caused partial clear.'
+    }
+
     $bash = $availableShells | Where-Object Name -eq 'bash' | Select-Object -First 1
     if ($bash) {
         Test-Case 'Bash install respects an existing login startup file' {
@@ -244,12 +434,9 @@ try {
             [IO.File]::WriteAllText((Join-Path $bashHome '.bash_profile'), "# Existing login configuration`n")
             $installed = Invoke-Installer $bashHome $bash.Path
             Assert ($installed.Exit -eq 0) "Install failed: $($installed.Output)"
-            Assert ((Get-InstallerBlock (Join-Path $bashHome '.bash_profile')).Contains('AgentKit managed PATH')) `
-                'The existing Bash login startup file was not configured.'
+            Assert ((Get-InstallerBlock (Join-Path $bashHome '.bash_profile')) -ceq "# Existing login configuration`n") `
+                'The existing Bash login startup file was changed.'
             Assert (-not (Test-Path -LiteralPath (Join-Path $bashHome '.profile'))) 'Installer created a lower-priority Bash login file.'
-            $fresh = Invoke-FreshShell $bash.Path '-li'
-            Assert ($fresh.Exit -eq 0 -and $fresh.Output.Contains((Join-Path $checkout 'tools/clerk/clerk'))) `
-                "Bash login shell did not read the selected startup file: $($fresh.Output)"
         }
     }
 
@@ -272,14 +459,7 @@ try {
         Assert ($clerkArgs.Contains('clerk.ps1') -and $clerkArgs.Contains('a path with spaces')) 'Clerk launcher changed its script path or arguments.'
     }
 
-    Test-Case 'Unsupported shell and missing .NET SDK fail without shell configuration changes' {
-        $unsupportedHome = Join-Path $testRoot 'home-unsupported'
-        [void][IO.Directory]::CreateDirectory($unsupportedHome)
-        $unsupported = Invoke-Installer $unsupportedHome '/bin/fish'
-        Assert ($unsupported.Exit -ne 0 -and $unsupported.Output -match 'unsupported|Bash|Zsh') `
-            "Unsupported shell was not rejected: $($unsupported.Output)"
-        Assert (-not (Test-Path -LiteralPath (Join-Path $unsupportedHome '.bashrc'))) 'Unsupported shell changed shell configuration.'
-
+    Test-Case 'Missing .NET SDK fails without shell configuration changes' {
         $missingHome = Join-Path $testRoot 'home-missing-sdk'
         [void][IO.Directory]::CreateDirectory($missingHome)
         Set-TestEnvironment $missingHome $availableShells[0].Path
@@ -301,6 +481,7 @@ try {
         $preview = Invoke-Installer $previewHome $shell.Path @('-WhatIf')
         Assert ($preview.Exit -eq 0) "WhatIf failed: $($preview.Output)"
         Assert (-not (Test-Path -LiteralPath (Join-Path $previewHome '.bashrc'))) 'WhatIf created a shell startup file.'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $previewHome '.config/powershell/profile.ps1'))) 'WhatIf created a PowerShell profile.'
         Assert (-not (Test-Path -LiteralPath (Join-Path $previewHome 'agentkit'))) 'WhatIf created profile links.'
         Assert (-not (Test-Path -LiteralPath $env:AGENTKIT_PUBLISH_LOG)) 'WhatIf ran the build command.'
 
@@ -319,15 +500,17 @@ try {
         Assert ($env:HOME -ceq $originalEnvironment.HOME) 'The test changed the actual HOME environment variable.'
     }
 
-    Test-Case 'Malformed installer markers are refused before links or profile writes' {
+    Test-Case 'Malformed legacy markers are left alone on install and refused before clear' {
         $shell = $availableShells[0]
         $malformedHome = Join-Path $testRoot 'home-malformed'
         [void][IO.Directory]::CreateDirectory($malformedHome)
         [IO.File]::WriteAllText((Join-Path $malformedHome '.bashrc'), "# >>> AgentKit managed PATH v1 >>>`nexport PATH=/unexpected")
         $result = Invoke-Installer $malformedHome $shell.Path
-        Assert ($result.Exit -ne 0 -and $result.Output -match 'incomplete|ambiguous|marker') `
-            "Malformed block was not refused: $($result.Output)"
-        Assert (-not (Test-Path -LiteralPath (Join-Path $malformedHome 'agentkit'))) 'Malformed block created profile links.'
+        Assert ($result.Exit -eq 0) "Malformed legacy block blocked install: $($result.Output)"
+        $clear = Invoke-Installer $malformedHome $shell.Path @('-Clear')
+        Assert ($clear.Exit -ne 0 -and $clear.Output -match 'incomplete|ambiguous|marker') `
+            "Malformed block was not refused on clear: $($clear.Output)"
+        Assert ((Test-Path -LiteralPath (Join-Path $malformedHome 'agentkit'))) 'Malformed block caused partial clear.'
     }
 
     Write-Host "Result: $passed passed; $($failures.Count) failed."

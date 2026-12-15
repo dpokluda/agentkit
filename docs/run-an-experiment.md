@@ -16,9 +16,10 @@ You need the following once per machine:
   In a new Copilot session, `chief` should appear in the agent list, and `clerk` and `ranger` in the skills.
   If `~\agentkit` already points to another checkout, update that checkout or re-link it with `-Force`.
   `-Force` replaces existing links but never real files or folders.
-  The installer also builds Ranger and puts `ranger` and `clerk` on your user PATH; Chief calls both by name.
-  Apps and terminals that were already running keep their old PATH, so restart them; `Get-Command ranger, clerk` should then list both.
-  macOS and Linux installs also expose the commands by name in Bash or Zsh, but Ranger workspace operations remain Windows-only.
+  The installer also builds Ranger and creates `ranger` and `clerk` command entries; Chief calls both by name.
+  On Windows, restart existing apps and terminals after a PATH change; `Get-Command ranger, clerk` should then list both.
+  On macOS and Linux, add `~/.local/bin` to PATH if needed, following the installer's guidance.
+  Ranger workspace operations remain Windows-only.
 - A private folder for job records, outside every Git checkout. This guide uses `%LOCALAPPDATA%\AgentKit\jobs`:
 
   ```powershell

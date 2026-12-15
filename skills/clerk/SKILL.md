@@ -97,9 +97,10 @@ When a worker is still running, capture that fact and avoid instructing another 
 
 ## Use the clerk command
 
-Run the `clerk` command from PATH in PowerShell 7 or a supported Bash/Zsh shell; the AgentKit installer adds the stable checkout's tool directory
-to the user's PATH on Windows and to the default shell startup files on macOS and Linux.
+Run the `clerk` command from a shell whose PATH includes the AgentKit command bin.
+The installer adds it to the user PATH on Windows; on macOS and Linux, follow its guidance if `~/.local/bin` is absent from PATH.
 The Unix launcher invokes `clerk.ps1` through PowerShell 7.
+Invoke `clerk.ps1` directly in PowerShell on Unix when passing a typed `-ArgumentList` array.
 If `clerk` does not resolve, report it rather than guessing a script path.
 Use private destinations under existing parents outside source checkouts; no destination, job or owner is inferred.
 Pass `-Json` and check both the exit code and the envelope's `ok` and `error.code`.

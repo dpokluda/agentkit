@@ -52,9 +52,11 @@ No daemon, setup script, app database integration or automatic Chief worker is i
 
 Chief and the `ranger` skill call `ranger` from PATH.
 `scripts/Install-AgentKit.ps1` sets this up when it installs into your home.
-On Windows, it publishes this project to `tools/ranger/bin/publish` in the same checkout and adds that folder to the user PATH, next to `tools/clerk`.
-On macOS and Linux, it publishes Ranger to the same folder and adds the `tools/ranger` and `tools/clerk` launchers to
-the default Bash or Zsh startup files.
+It publishes this project to `tools/ranger/bin/publish` in the installer checkout.
+On Windows, the command shims live in `%LOCALAPPDATA%\Programs\AgentKit\bin`, which the installer adds to the user PATH if needed.
+On macOS and Linux, the command links live in `~/.local/bin`; if that directory is not on PATH, follow the installer's shell-specific guidance.
+No shell profiles are edited.
+The commands depend on the installer checkout remaining in place, independently of the selected agent content root.
 Every install publishes again, so rerunning the installer picks up the current source.
 It publishes to a folder rather than installing the .NET tool package, because a rebuild keeps the same version,
 and a same-version tool install can reuse a stale cached package.

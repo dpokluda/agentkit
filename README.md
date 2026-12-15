@@ -85,9 +85,13 @@ The name describes its purpose: configuring local agent profiles with links to t
 It does not configure models, MCP registrations, credentials, or tool permissions, or install Git, PowerShell, or the .NET SDK.
 When `-HomeRoot` is your own home on Windows, macOS, or Linux, the installer also sets up the tools so they can be found by name.
 It publishes Ranger to `tools/ranger/bin/publish` with the .NET 10 SDK.
-Windows adds the publish folder and `tools/clerk` to the user PATH; macOS and Linux add `tools/ranger` and `tools/clerk` to the
-default Bash or Zsh startup files. The Unix launchers invoke the tools from this checkout, so keep it in a stable location.
-`-Clear` removes the installer's PATH configuration, and an isolated `-HomeRoot` never builds tools or changes PATH.
+On Windows, command shims go in `%LOCALAPPDATA%\Programs\AgentKit\bin`, which the installer adds to the user PATH if needed.
+Restart existing terminals and apps to pick up a changed Windows PATH.
+On macOS and Linux, command links go in `~/.local/bin`, without changing any shell profiles.
+That directory is not guaranteed to be on PATH: if it is missing, the installer prints commands for Bash/Zsh, Fish, and PowerShell.
+Those commands change the current session; add the appropriate command to your shell configuration if you want it to persist.
+The links and shims invoke tools from the installer checkout, not from `-ContentRoot` or `~/agentkit`, so keep that checkout in a stable location.
+An isolated `-HomeRoot` never builds tools, installs commands, or changes PATH.
 Ranger's workspace operations still support Windows only; having its command on PATH on macOS or Linux does not add runtime support there.
 The installer prints each step it completes and a summary; `-WhatIf` lists the planned steps instead.
 
@@ -105,7 +109,7 @@ If `-HomeRoot` is omitted, the installer targets `$HOME`; do that only after a s
 Keep the host-recognized `.copilot` and `.claude` directory names.
 `-HomeRoot` must already exist.
 The installer first creates `HomeRoot/agentkit` as a directory symbolic link to `ContentRoot`.
-All runtime links point through that alias.
+Agent profile links point through that alias; the command entries use the installer checkout independently.
 Do not install live links from a review worktree that may later be removed.
 
 ### Installed links
@@ -141,6 +145,9 @@ Any private composition is separate from this installer, which only links the se
 
 Use `-Clear` to remove links at the installation locations without reinstalling.
 It preserves real files, directories, and link targets, removes the home alias last, and leaves empty profile directories in place.
+It also removes verified installer-owned command entries and any Windows user PATH entry the installer recorded adding.
+On Unix it removes validated legacy AgentKit PATH blocks; on Windows, older checkout PATH entries have no ownership record and are left for manual review.
+The published Ranger files remain in the checkout.
 Missing links are ignored, so clearing an already-cleared profile is safe.
 The selected content root does not need to exist for this operation.
 `-Clear -WhatIf` previews removals, and `-Clear` cannot be combined with `-Force`.
@@ -158,6 +165,9 @@ Symbolic links and junctions count as links, including broken ones; their target
 A regular file or directory at a link location still stops the script, with or without `-Force`.
 Linked or non-directory profile parents are also rejected rather than traversed.
 Existing files and directories are never overwritten, moved, or automatically replaced.
+Command entries have stricter ownership checks: an unrecorded or changed entry is never replaced, even with `-Force`.
+The installer records command ownership in `~/.local/share/agentkit/command-install.json` on Unix
+or `%LOCALAPPDATA%\Programs\AgentKit\command-install.json` on Windows.
 
 `-WhatIf` runs preflight and previews the links without creating files or profile folders.
 `-Force -WhatIf` also lists which existing links would be replaced and where they point now.
