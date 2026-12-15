@@ -42,6 +42,22 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public async Task SlotsAreNamedAfterTheRepositoryAndDeviceNamesAreRefused()
+    {
+        using var fixture = await GitFixture.CreateAsync();
+        await fixture.RegisterAsync(maxSlots: 2);
+
+        var first = await fixture.AcquireAsync("request-1", "task/one");
+        var second = await fixture.AcquireAsync("request-2", "task/two");
+
+        Assert.Equal(Path.Combine(fixture.PoolRoot, "example-1"), first.Data.GetProperty("path").GetString());
+        Assert.Equal(Path.Combine(fixture.PoolRoot, "example-2"), second.Data.GetProperty("path").GetString());
+        var device = await fixture.CliAsync("repo", "add", "nul", "--path", fixture.Repository,
+            "--pool-root", Path.Combine(fixture.Root, "device pool"), "--max-slots", "1");
+        Assert.Equal("invalid_arguments", device.ErrorCode);
+    }
+
+    [Fact]
     public async Task AcquisitionIsIdempotentAndReleaseRetainsEveryKindOfContentAndCapacity()
     {
         using var fixture = await GitFixture.CreateAsync();

@@ -110,8 +110,8 @@ public sealed class SafetyTests
                 await EditAsync(Path.Combine(fixture.PoolRoot, StateStore.MarkerName), state => state["poolId"] = "different-owner");
                 break;
             case "uncataloged-directory":
-                Directory.CreateDirectory(Path.Combine(fixture.PoolRoot, "slot-02"));
-                await File.WriteAllTextAsync(Path.Combine(fixture.PoolRoot, "slot-02", "external.txt"), "not ours");
+                Directory.CreateDirectory(Path.Combine(fixture.PoolRoot, "example-2"));
+                await File.WriteAllTextAsync(Path.Combine(fixture.PoolRoot, "example-2", "external.txt"), "not ours");
                 break;
             case "interrupted-registration":
                 await EditAsync(fixture.CatalogPath, state => state["status"] = "initializing");
@@ -164,7 +164,7 @@ public sealed class SafetyTests
 
         Assert.Equal(4, result.ExitCode);
         Assert.Equal("state_needs_attention", result.ErrorCode);
-        var slotPath = Path.Combine(fixture.PoolRoot, "slot-01");
+        var slotPath = Path.Combine(fixture.PoolRoot, "example-1");
         Assert.True(File.Exists(Path.Combine(slotPath, ".git")));
         Assert.Equal("candidate", await File.ReadAllTextAsync(Path.Combine(slotPath, "hook-result.txt")));
         Assert.Contains("task/failed", await fixture.GitAsync("branch", "--list"));
@@ -196,7 +196,7 @@ public sealed class SafetyTests
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         var timer = Stopwatch.StartNew();
-        var marker = Path.Combine(fixture.PoolRoot, "slot-01", ".hook-running");
+        var marker = Path.Combine(fixture.PoolRoot, "example-1", ".hook-running");
         try
         {
             while (!File.Exists(marker) && !process.HasExited && timer.Elapsed < TimeSpan.FromSeconds(15))
@@ -265,9 +265,28 @@ public sealed class SafetyTests
         Assert.True(result.Stderr.Contains("30-second", StringComparison.Ordinal), result.Stderr);
         Assert.InRange(timer.Elapsed, TimeSpan.FromSeconds(29), TimeSpan.FromSeconds(40));
         Assert.Equal("candidate", await File.ReadAllTextAsync(
-            Path.Combine(fixture.PoolRoot, "slot-01", "timeout-result.txt")));
+            Path.Combine(fixture.PoolRoot, "example-1", "timeout-result.txt")));
         Assert.Equal("state_needs_attention", (await fixture.AcquireAsync("timeout", "task/timeout")).ErrorCode);
         Assert.Single(Directory.EnumerateDirectories(fixture.PoolRoot));
+    }
+
+    [Fact]
+    public async Task OldLayoutSlotsAreReportedAndNeverTouched()
+    {
+        using var fixture = await GitFixture.CreateAsync();
+        await fixture.RegisterAsync();
+        Assert.Equal(0, (await fixture.AcquireAsync("first", "task/first")).ExitCode);
+        await EditAsync(fixture.CatalogPath, state => state["slots"]![0]!["path"] = Path.Combine(fixture.PoolRoot, "slot-01"));
+        var before = WorkspaceTests.Snapshot(fixture.Root);
+
+        var listed = await fixture.CliAsync("list");
+        var acquired = await fixture.AcquireAsync("second", "task/second");
+
+        Assert.Equal("state_needs_attention", listed.ErrorCode);
+        Assert.Contains("before Ranger 0.2.0", listed.Stdout, StringComparison.Ordinal);
+        Assert.Equal("state_needs_attention", acquired.ErrorCode);
+        Assert.Contains("before Ranger 0.2.0", acquired.Stderr, StringComparison.Ordinal);
+        Assert.Equal(before, WorkspaceTests.Snapshot(fixture.Root));
     }
 
     private static async Task EditAsync(string path, Action<JsonNode> edit)

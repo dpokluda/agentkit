@@ -115,6 +115,13 @@ internal sealed class StateStore
         var leases = new HashSet<string>(StringComparer.Ordinal);
         foreach (var slot in catalog.Slots)
         {
+            // Slots from before Ranger 0.2.0 were named "slot-NN"; report them specifically and never rename candidate folders.
+            if (slot is not null && Paths.Equal(slot.Path, Path.Combine(repo.PoolRoot, $"slot-{slot.Index:D2}")))
+            {
+                throw Attention($"Slot '{slot.Path}' uses the layout from before Ranger 0.2.0. "
+                    + "Its folder is left unchanged; register the repository again with a new, empty pool to continue.");
+            }
+
             if (slot is null || slot.Index < 1 || slot.Index > repo.MaxSlots || !indexes.Add(slot.Index)
                 || slot.WorkspaceId != WorkspaceId(repo, slot.Index)
                 || !Paths.Equal(slot.Path, SlotPath(repo, slot.Index))
@@ -183,9 +190,10 @@ internal sealed class StateStore
         WriteAtomic(CatalogPath(repo), catalog);
     }
 
+    /// <summary>Names each slot after its repository so a slot folder, and an app project made from it, is recognizable.</summary>
     internal static string SlotPath(RepositoryRegistration repo, int index)
     {
-        return Path.Combine(repo.PoolRoot, $"slot-{index:D2}");
+        return Path.Combine(repo.PoolRoot, $"{repo.Name}-{index}");
     }
 
     internal static string WorkspaceId(RepositoryRegistration repo, int index)

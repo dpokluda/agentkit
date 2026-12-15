@@ -25,7 +25,11 @@ Chief asks for the name, root and capacity on a repository's first job, defaulti
 ranger repo add example --path 'C:\src\example' --pool-root 'C:\agent-worktrees\example' --max-slots 3 --json
 ranger list --repo example --json
 ranger inspect '<returned-workspace-id>' --json
+ranger repo set example --max-slots 5 --json
 ```
+
+Slots are named after the repository, such as `C:\agent-worktrees\example\example-1`.
+The name and pool are fixed once registered; `repo set` changes only the slot limit, and only when the user asks for it.
 
 Report actual workspace IDs, full paths, branch or detached state, HEAD, local changes, leases, and checkpoint references where known.
 Separate observed Git/filesystem state from catalog metadata and worker claims.

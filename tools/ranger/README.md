@@ -18,7 +18,7 @@ The tool never evicts work, resets files, deletes branches, kills workers, fetch
 
 The source project is `tools\ranger\Ranger.csproj`.
 It requires the .NET 10 SDK to build and installed Git on `PATH`.
-The .NET tool package is `AgentKit.Ranger`, version `0.1.0`, with executable name `ranger`.
+The .NET tool package is `AgentKit.Ranger`, version `0.2.0`, with executable name `ranger`.
 An unrelated terminal file manager is also called `ranger`; if both are installed, invoke this tool by its full path.
 The packaged tool requires the .NET 10 runtime.
 
@@ -41,7 +41,7 @@ If installation is separately authorized, use an isolated tool directory first:
 
 ```powershell
 $toolRoot = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-ranger-tools'
-dotnet tool install AgentKit.Ranger --version 0.1.0 --add-source $packageRoot --tool-path $toolRoot
+dotnet tool install AgentKit.Ranger --version 0.2.0 --add-source $packageRoot --tool-path $toolRoot
 & (Join-Path $toolRoot 'ranger.exe') --help
 ```
 
@@ -54,7 +54,7 @@ Chief and the `ranger` skill call `ranger` from PATH.
 `scripts\Install-AgentKit.ps1` sets this up when it installs into your home: it publishes this project to
 `tools\ranger\bin\publish` in the same checkout and adds that folder to the user PATH, next to `tools\clerk`.
 Every install publishes again, so rerunning the installer picks up the current source.
-It publishes to a folder rather than installing the .NET tool package, because a rebuild keeps version `0.1.0`,
+It publishes to a folder rather than installing the .NET tool package, because a rebuild keeps the same version,
 and a same-version tool install can reuse a stale cached package.
 A running `ranger` process locks its files, so let it finish before reinstalling.
 
@@ -66,6 +66,7 @@ Help and version requests use the normal command-line help/version text.
 
 ```text
 ranger repo add <name> --path <existing-clone-or-worktree> --pool-root <directory> --max-slots <positive-int>
+ranger repo set <name> --max-slots <positive-int>
 ranger list [--repo <name>]
 ranger inspect <workspace-id>
 ranger acquire --repo <name> --base <local-ref-or-commit> --branch <new-branch> --task <task-id> --owner <owner-id> --request-id <id> [--session <session-id>]
@@ -74,11 +75,18 @@ ranger doctor [--repo <name>]
 ```
 
 Registration admits a trusted existing, non-bare clone.
+Names use letters, numbers, `.`, `_` and `-`, and must not start with a Windows device name such as `nul` or `con`, because slot folders are named after them.
 The pool must be absent or empty and separate from its source checkouts, Git administration, other registered pools and the state root.
 It does not clone a repository or adopt existing folders.
 An identical repeated registration succeeds; conflicting names, clone bindings or settings are refused.
 The explicit `--max-slots` is the total capacity, not a limit only on running jobs.
-There is no implicit universal capacity and no configuration-update command.
+There is no implicit universal capacity.
+
+`repo set` changes the slot limit, the only setting that can change after registration; the name and pool stay fixed.
+A higher limit is always accepted.
+A lower limit is accepted only down to the highest slot number in use, otherwise `limit_below_slots` names that slot.
+The command changes no slot, lease or file, and returns `name`, `poolRoot`, `previousMaxSlots`, `maxSlots` and `highestSlot`.
+Repeating the same limit succeeds without a write, and a repository that needs attention is refused.
 
 The physical Git common directory identifies a clone.
 Aliases and Windows junctions are resolved before registration.
@@ -132,7 +140,7 @@ The default state root is `%LOCALAPPDATA%\AgentKit\ranger`.
 `--state-root` selects a separate root for tests or an explicitly managed local environment.
 Use the same root for cooperating callers.
 State is versioned JSON: a registration index, one catalog per physical clone, and a matching ownership marker in each pool.
-Slots have stable paths such as `slot-01`.
+Slots have stable paths named after the repository, such as `<pool>\example-1`.
 Directory naming alone never establishes ownership.
 
 A single OS-backed file lock serializes mutations in a state root, including concurrent CLI processes.
@@ -145,6 +153,8 @@ Creation intent is persisted before Git changes a ref or checkout.
 If creation is interrupted, its recorded slot is uncertain and continues to count against capacity.
 The tool never guesses that files were not created, automatically frees a lease because of age/PID absence, or removes partial work.
 Missing, corrupt or newer-version state, changed clone/pool identity, uncataloged pool content and absent cataloged worktrees require attention.
+So does a slot from before version 0.2.0, when slots were named `slot-01`: Ranger names it and leaves its folder unchanged.
+Register the repository again with a new, empty pool to continue; the old slot stays on disk until you decide about it.
 Re-registering a nonempty pool is not a recovery shortcut.
 Keep the state root and pool ownership marker together.
 
@@ -163,7 +173,7 @@ JSON stdout contains exactly one envelope for a command result, including parse 
   "ok": true,
   "data": {
     "workspaceId": "ws-...",
-    "path": "C:\\agent-worktrees\\example\\slot-01",
+    "path": "C:\\agent-worktrees\\example\\example-1",
     "leaseId": "lease-...",
     "state": "leased",
     "baseRef": "main",
@@ -198,10 +208,10 @@ Host session/automation and process-activity coverage remain explicitly unavaila
 | --- | --- |
 | `0` | Command completed; warnings may still describe coverage or a missing checkpoint. |
 | `2` | Invalid syntax/input, unknown repository/workspace, invalid branch or unresolved base. |
-| `3` | Refused mutation: occupied capacity, ownership/conflict, stale lease, unsupported mode or lock contention. |
+| `3` | Refused mutation: occupied capacity, a limit below a used slot, ownership/conflict, stale lease, unsupported mode or lock contention. |
 | `4` | Git/IO failure, cancellation, incomplete observation or state requiring attention. |
 
-Implemented refusal/error codes include `pool_exhausted`, `idempotency_conflict`, `registration_conflict`, `branch_exists`, `stale_lease`,
+Implemented refusal/error codes include `pool_exhausted`, `limit_below_slots`, `idempotency_conflict`, `registration_conflict`, `branch_exists`, `stale_lease`,
 `external_owner`, `unsupported_repository_mode`, `invalid_arguments`, `invalid_branch`, `invalid_ref`, `invalid_outcome`,
 `repo_not_found`, `workspace_not_found`, `state_busy`, `cannot_verify`, `state_needs_attention`, `unsupported_platform` and `operation_cancelled`.
 `active_lease` and `dirty_workspace` are inventory blockers, not evidence that release is destructive or forbidden.

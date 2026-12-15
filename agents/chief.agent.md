@@ -128,7 +128,7 @@ The pool lives outside every checkout because Ranger refuses a pool that overlap
 1. Check the registration with `ranger list --repo <name> --json`, and set the repository up first if it is not registered.
 2. Acquire one slot for the job with the job ID as both task and request ID, so a retry repeats the same request.
 3. Add the returned slot path to the app as a project with the host's add-repository tool and a local path.
-   Each slot gets its own app project; the first time, the app may ask the user to trust it.
+   Each slot gets its own app project, named after the slot folder such as `agentkit-1`; the first time, the app may ask the user to trust it.
 4. Create the worker with the host's create-session tool in that project, using a branch workspace and no base-branch override.
    A worktree workspace would create a second checkout outside Ranger, and a base-branch override would switch the slot's branch.
 5. Before giving the worker any work, confirm with the host's session tools that its actual path is the slot path.
@@ -145,7 +145,6 @@ its job, branch, lease state (leased for a running job, retained for a kept cand
 memento coverage from `clerk status` where a memento exists, and whether a host session is still attached.
 Retained slots keep their candidates until Ranger cleanup exists, and work is never removed to free a slot.
 Change the limit only when the user asks, with `ranger repo set`, and report the previous and new limit before retrying the same acquisition.
-If this Ranger version has no `repo set` command, say that the limit cannot be changed yet.
 If Ranger is unavailable or the user declines registration, ask before falling back to an app worktree session, and record that Ranger does not track it.
 
 ## Command reference
@@ -156,7 +155,7 @@ Read results from `data` and use the returned values, never a path or ID you bui
 Never pass `--state-root`; the default `%LOCALAPPDATA%\AgentKit\ranger` is the user's real Ranger state.
 
 Check the tools once per session.
-AgentKit's Ranger prints a bare version such as `0.1.0+<commit>`; anything else is the unrelated file manager.
+AgentKit's Ranger prints a bare version such as `0.2.0+<commit>`; anything else is the unrelated file manager.
 
 ```powershell
 Get-Command ranger, clerk

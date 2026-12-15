@@ -21,10 +21,11 @@ internal sealed class WorkspaceManager(StateStore store, Git git)
         CancellationToken cancellationToken)
     {
         RequireText(name, "name");
-        if (!Regex.IsMatch(name, "^[A-Za-z0-9][A-Za-z0-9._-]*$") || maxSlots <= 0)
+        if (!Regex.IsMatch(name, "^[A-Za-z0-9][A-Za-z0-9._-]*$") || IsDeviceName(name) || maxSlots <= 0)
         {
             throw new WorkspaceException("invalid_arguments",
-                "Repository names use letters, numbers, '.', '_' or '-'; --max-slots must be explicitly positive.", 2);
+                "Repository names use letters, numbers, '.', '_' or '-' and must not start with a Windows device name such as 'nul' or 'con'; "
+                    + "--max-slots must be explicitly positive.", 2);
         }
 
         path = Paths.Canonical(RequireText(path, "path"), mustExist: true);
@@ -115,6 +116,42 @@ internal sealed class WorkspaceManager(StateStore store, Git git)
 
         return Response.Success(registration,
             [new("trusted_repository_required", "Allocation runs Git checkout, which can invoke this repository's hooks and filters.")]);
+    }
+
+    /// <summary>
+    /// Changes a registration's slot limit, the only setting that can change after registration.
+    /// A limit below the highest slot index in the catalog is refused, so every recorded slot stays within the limit.
+    /// </summary>
+    internal async Task<Response> SetLimitAsync(string name, int maxSlots, CancellationToken cancellationToken)
+    {
+        RequireText(name, "name");
+        if (maxSlots <= 0)
+        {
+            throw new WorkspaceException("invalid_arguments", "--max-slots must be explicitly positive.", 2);
+        }
+
+        using var operationLock = await store.LockAsync(cancellationToken);
+        var registry = store.ReadRegistry();
+        var repo = SelectRepositories(registry, name)[0];
+
+        // A repository that needs attention is resolved first; a new limit would not make its state trustworthy.
+        var catalog = store.ReadCatalog(repo);
+        store.CheckPool(repo, catalog);
+
+        var highest = catalog.Slots.Count == 0 ? 0 : catalog.Slots.Max(slot => slot.Index);
+        if (maxSlots < highest)
+        {
+            throw new WorkspaceException("limit_below_slots",
+                $"The limit cannot be lower than {highest}, the highest slot in use: {StateStore.SlotPath(repo, highest)}", 3);
+        }
+
+        if (maxSlots != repo.MaxSlots)
+        {
+            registry.Repositories[registry.Repositories.IndexOf(repo)] = repo with { MaxSlots = maxSlots };
+            store.SaveRegistry(registry);
+        }
+
+        return Response.Success(new LimitChange(repo.Name, repo.PoolRoot, repo.MaxSlots, maxSlots, highest));
     }
 
     /// <summary>Creates one fresh branch/worktree with durable creation intent, or replays the exact prior request.</summary>
@@ -720,5 +757,12 @@ internal sealed class WorkspaceManager(StateStore store, Git git)
         }
 
         return value;
+    }
+
+    // Slot folders are named "<name>-<n>"; Windows treats a device name before the first period, such as "nul.x-1", as that device.
+    private static bool IsDeviceName(string name)
+    {
+        var stem = name.Split('.')[0];
+        return Regex.IsMatch(stem, "^(con|prn|aux|nul|com[1-9]|lpt[1-9])$", RegexOptions.IgnoreCase);
     }
 }

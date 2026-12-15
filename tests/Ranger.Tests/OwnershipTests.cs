@@ -55,6 +55,35 @@ public sealed class OwnershipTests
     }
 
     [Fact]
+    public async Task RaisingTheLimitUnblocksAFullPoolAndLoweringBelowAUsedSlotIsRefused()
+    {
+        using var fixture = await GitFixture.CreateAsync();
+        await fixture.RegisterAsync(maxSlots: 1);
+        var first = await fixture.AcquireAsync("first", "task/first");
+        var firstPath = first.Data.GetProperty("path").GetString()!;
+        await File.WriteAllTextAsync(Path.Combine(firstPath, "candidate.txt"), "keep");
+        var contents = WorkspaceTests.Snapshot(firstPath);
+        Assert.Equal("pool_exhausted", (await fixture.AcquireAsync("second", "task/second")).ErrorCode);
+
+        var raised = await fixture.CliAsync("repo", "set", "example", "--max-slots", "2");
+
+        Assert.Equal(0, raised.ExitCode);
+        Assert.Equal(1, raised.Data.GetProperty("previousMaxSlots").GetInt32());
+        Assert.Equal(2, raised.Data.GetProperty("maxSlots").GetInt32());
+        var second = await fixture.AcquireAsync("second", "task/second");
+        Assert.Equal(Path.Combine(fixture.PoolRoot, "example-2"), second.Data.GetProperty("path").GetString());
+        Assert.Equal(contents, WorkspaceTests.Snapshot(firstPath));
+
+        var lowered = await fixture.CliAsync("repo", "set", "example", "--max-slots", "1");
+        Assert.Equal("limit_below_slots", lowered.ErrorCode);
+        Assert.Contains("example-2", lowered.Stderr, StringComparison.Ordinal);
+        var repeated = await fixture.CliAsync("repo", "set", "example", "--max-slots", "2");
+        Assert.Equal(0, repeated.ExitCode);
+        Assert.Equal(2, repeated.Data.GetProperty("previousMaxSlots").GetInt32());
+        Assert.Equal(2, repeated.Data.GetProperty("maxSlots").GetInt32());
+    }
+
+    [Fact]
     public async Task DetachedExternalWorktreesStayReportOnlyAndStatusParsesRenamesAndGitLocks()
     {
         using var fixture = await GitFixture.CreateAsync();

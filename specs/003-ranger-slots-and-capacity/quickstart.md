@@ -12,21 +12,26 @@ Expected: all tests pass, including the new cases for slot names, the limit chan
 
 ## Manual walkthrough
 
+Use a temporary clone, so the walkthrough creates no branches or worktrees in your checkout.
+
 ```powershell
+dotnet build .\tools\ranger\Ranger.csproj
 $root = Join-Path ([IO.Path]::GetTempPath()) "ranger-003-$([guid]::NewGuid().ToString('N'))"
+$clone = Join-Path $root 'agentkit'
 $state = Join-Path $root 'state'
 $pool = Join-Path $root 'pool'
-$ranger = { dotnet run --project .\tools\ranger\Ranger.csproj -- @args --state-root $state --json | ConvertFrom-Json }
+git clone --quiet --no-hardlinks . $clone
+$dll = (Resolve-Path .\tools\ranger\bin\Debug\net10.0\Ranger.dll).Path
+function Invoke-Ranger { dotnet $dll @args --state-root $state --json | ConvertFrom-Json }
 
-& $ranger repo add agentkit --path . --pool-root $pool --max-slots 1
-(& $ranger acquire --repo agentkit --base main --branch try/003-a --task t --owner me --request-id a).data.path   # ...\pool\agentkit-1
-(& $ranger acquire --repo agentkit --base main --branch try/003-b --task t --owner me --request-id b).error.code   # pool_exhausted
-(& $ranger repo set agentkit --max-slots 2).data                                                                     # previous 1, new 2
-(& $ranger acquire --repo agentkit --base main --branch try/003-b --task t --owner me --request-id b).data.path   # ...\pool\agentkit-2
-(& $ranger repo set agentkit --max-slots 1).error.code                                                               # limit_below_slots
+Invoke-Ranger repo add agentkit --path $clone --pool-root $pool --max-slots 1
+(Invoke-Ranger acquire --repo agentkit --base main --branch try/a --task t --owner me --request-id a).data.path   # ...\pool\agentkit-1
+(Invoke-Ranger acquire --repo agentkit --base main --branch try/b --task t --owner me --request-id b).error.code  # pool_exhausted
+(Invoke-Ranger repo set agentkit --max-slots 2).data                                                               # previous 1, new 2
+(Invoke-Ranger acquire --repo agentkit --base main --branch try/b --task t --owner me --request-id b).data.path   # ...\pool\agentkit-2
+(Invoke-Ranger repo set agentkit --max-slots 1).error.code                                                         # limit_below_slots
+
+Remove-Item -LiteralPath $root -Recurse -Force
 ```
-
-Clean up afterwards: remove the two worktrees with `git worktree remove`, delete the `try/003-*` branches, and delete `$root`.
-The walkthrough creates branches in this repository, so run it only where that is acceptable.
 
 Expected outcomes are noted in the comments. See the [CLI contract](contracts/ranger-cli.md) for the result fields.

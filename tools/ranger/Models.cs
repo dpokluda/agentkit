@@ -65,6 +65,9 @@ internal sealed record RepositoryRegistration(
     string PoolId,
     int MaxSlots);
 
+/// <summary>The result of a slot-limit change; equal limits mean the request matched the recorded limit and nothing was written.</summary>
+internal sealed record LimitChange(string Name, string PoolRoot, int PreviousMaxSlots, int MaxSlots, int HighestSlot);
+
 /// <summary>
 /// Durable slot records for one registered pool. An initializing catalog signals interrupted registration,
 /// and all recorded slots count against capacity until explicitly reconciled.

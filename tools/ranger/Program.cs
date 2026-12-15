@@ -38,6 +38,18 @@ internal static class Program
         Bind(add, (manager, result, token) => manager.RegisterAsync(result.GetValue(name)!, result.GetValue(path)!,
             result.GetValue(poolRoot)!, result.GetValue(maxSlots), token));
         repo.Subcommands.Add(add);
+
+        var set = new Command("set", "Change a registration's slot limit; the name and pool stay fixed.");
+        var setName = new Argument<string>("name") { Description = "Registered repository name." };
+        var setMaxSlots = new Option<int>("--max-slots")
+        {
+            Description = "New positive capacity, at least the highest slot number in use.",
+            Required = true
+        };
+        set.Arguments.Add(setName);
+        set.Options.Add(setMaxSlots);
+        Bind(set, (manager, result, token) => manager.SetLimitAsync(result.GetValue(setName)!, result.GetValue(setMaxSlots), token));
+        repo.Subcommands.Add(set);
         root.Subcommands.Add(repo);
 
         var list = new Command("list", "Observe every Git worktree of registered clones; no checkout/state writes.");
@@ -184,6 +196,10 @@ internal static class Program
                     await output.WriteLineAsync($"Registered {registration.Name} ({registration.RepoId})");
                     await output.WriteLineAsync($"Clone: {registration.RepositoryPath}");
                     await output.WriteLineAsync($"Pool: {registration.PoolRoot}; max slots: {registration.MaxSlots}");
+                    break;
+                case LimitChange change:
+                    await output.WriteLineAsync($"Repository {change.Name}; pool: {change.PoolRoot}");
+                    await output.WriteLineAsync($"Max slots: {change.PreviousMaxSlots} -> {change.MaxSlots}; highest slot in use: {change.HighestSlot}");
                     break;
                 case AcquisitionResult acquisition:
                     await output.WriteLineAsync($"{acquisition.WorkspaceId}  {acquisition.State}  {acquisition.Path}");

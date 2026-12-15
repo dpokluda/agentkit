@@ -22,7 +22,7 @@ description: "Tasks for Ranger slot names and capacity"
 
 ## Phase 1: Setup
 
-- [ ] T001 Set `<Version>` to `0.2.0` in `tools/ranger/Ranger.csproj`.
+- [X] T001 Set `<Version>` to `0.2.0` in `tools/ranger/Ranger.csproj`.
 
 ---
 
@@ -32,13 +32,13 @@ description: "Tasks for Ranger slot names and capacity"
 
 **Independent Test**: Register `example` with a capacity of 2, acquire two slots, and confirm their paths end in `example-1` and `example-2`.
 
-- [ ] T002 [US1] In `tools/ranger/StateStore.cs`, change `SlotPath` to return `<PoolRoot>\<Name>-<index>` without padding (`data-model.md` `Slot.path`).
+- [X] T002 [US1] In `tools/ranger/StateStore.cs`, change `SlotPath` to return `<PoolRoot>\<Name>-<index>` without padding (`data-model.md` `Slot.path`).
   Keep `WorkspaceId` unchanged (`data-model.md` `Slot.workspaceId`).
-- [ ] T003 [US1] In `tools/ranger/WorkspaceManager.cs` `RegisterAsync`, refuse a name whose part before the first period is a Windows device name
+- [X] T003 [US1] In `tools/ranger/WorkspaceManager.cs` `RegisterAsync`, refuse a name whose part before the first period is a Windows device name
   (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, any case) with `invalid_arguments` and exit 2 (`data-model.md` `Registration.name`).
   Extend the existing error message to mention the device names.
-- [ ] T004 [US1] In `tests/Ranger.Tests/SafetyTests.cs`, replace the hard-coded `slot-01` and `slot-02` paths with `example-1` and `example-2`.
-- [ ] T005 [US1] In `tests/Ranger.Tests/WorkspaceTests.cs`, add one test: two acquisitions return paths ending in `example-1` and `example-2`,
+- [X] T004 [US1] In `tests/Ranger.Tests/SafetyTests.cs`, replace the hard-coded `slot-01` and `slot-02` paths with `example-1` and `example-2`.
+- [X] T005 [US1] In `tests/Ranger.Tests/WorkspaceTests.cs`, add one test: two acquisitions return paths ending in `example-1` and `example-2`,
   and registering a repository named `nul` fails with `invalid_arguments`.
 
 **Checkpoint**: `dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj` passes.
@@ -51,10 +51,10 @@ description: "Tasks for Ranger slot names and capacity"
 
 **Independent Test**: Register with a capacity of 1, acquire, see `pool_exhausted`, raise to 2, acquire again, then try to lower to 1 and see `limit_below_slots`.
 
-- [ ] T006 [P] [US3] In `tools/ranger/Models.cs`, add a `LimitChange` record with `Name`, `PoolRoot`, `PreviousMaxSlots`, `MaxSlots` and `HighestSlot`
+- [X] T006 [P] [US3] In `tools/ranger/Models.cs`, add a `LimitChange` record with `Name`, `PoolRoot`, `PreviousMaxSlots`, `MaxSlots` and `HighestSlot`
   (`data-model.md` `LimitChange.name`, `LimitChange.poolRoot`, `LimitChange.previousMaxSlots`, `LimitChange.maxSlots`, `LimitChange.highestSlot`).
   Give it a short summary comment like the other result records.
-- [ ] T007 [US3] In `tools/ranger/WorkspaceManager.cs`, add `SetLimitAsync(name, maxSlots, token)`.
+- [X] T007 [US3] In `tools/ranger/WorkspaceManager.cs`, add `SetLimitAsync(name, maxSlots, token)`.
   Refuse a non-positive limit with `invalid_arguments` (exit 2) before taking the state lock.
   Under the lock, find the registration by name without case, or fail with `repo_not_found` (exit 2).
   Read the catalog and run `CheckPool`, so a repository that needs attention is refused.
@@ -62,9 +62,9 @@ description: "Tasks for Ranger slot names and capacity"
   naming that slot's path (`data-model.md` `Registration.maxSlots`).
   When the limit differs, save the registry with only that entry's `MaxSlots` replaced; when it is equal, write nothing.
   Return `LimitChange` with the previous and new limit.
-- [ ] T008 [US3] In `tools/ranger/Program.cs`, add `set` under `repo` with the `name` argument and a required `--max-slots`, bound to `SetLimitAsync`.
+- [X] T008 [US3] In `tools/ranger/Program.cs`, add `set` under `repo` with the `name` argument and a required `--max-slots`, bound to `SetLimitAsync`.
   In readable output, print the repository, the pool and `max slots: <previous> -> <new>`.
-- [ ] T009 [US3] In `tests/Ranger.Tests/OwnershipTests.cs`, add one test for the independent test above, also asserting that the first slot's files are unchanged
+- [X] T009 [US3] In `tests/Ranger.Tests/OwnershipTests.cs`, add one test for the independent test above, also asserting that the first slot's files are unchanged
   and that repeating the same limit succeeds with equal previous and new values.
 
 **Checkpoint**: `dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj` passes.
@@ -77,10 +77,10 @@ description: "Tasks for Ranger slot names and capacity"
 
 **Independent Test**: Edit a fixture catalog so a slot's path is the old `slot-01` path, run `list`, and confirm the message and unchanged files.
 
-- [ ] T010 [US2] In `tools/ranger/StateStore.cs` `ReadCatalog`, before the generic invalid-slot check, detect a slot whose recorded path equals
+- [X] T010 [US2] In `tools/ranger/StateStore.cs` `ReadCatalog`, before the generic invalid-slot check, detect a slot whose recorded path equals
   `<PoolRoot>\slot-<NN>` for its index and throw `Attention` with a message that it uses the layout from before Ranger 0.2.0
   and that registering again with a new, empty pool is the way forward (`data-model.md` `Slot.path`).
-- [ ] T011 [US2] In `tests/Ranger.Tests/SafetyTests.cs`, add one test: acquire a slot, rename its catalog path to the old form with the existing `EditAsync` helper,
+- [X] T011 [US2] In `tests/Ranger.Tests/SafetyTests.cs`, add one test: acquire a slot, rename its catalog path to the old form with the existing `EditAsync` helper,
   and confirm `list` and `acquire` fail with `state_needs_attention` and the old-layout message, and the pool snapshot is unchanged.
 
 **Checkpoint**: `dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj` passes.
@@ -89,13 +89,13 @@ description: "Tasks for Ranger slot names and capacity"
 
 ## Phase 5: Polish
 
-- [ ] T012 [P] Update `tools/ranger/README.md`: slot paths (`slot-01` examples become `<name>-<n>`), version `0.2.0`, the `repo set` command,
+- [X] T012 [P] Update `tools/ranger/README.md`: slot paths (`slot-01` examples become `<name>-<n>`), version `0.2.0`, the `repo set` command,
   its result and `limit_below_slots`, the device-name rule, the old-layout message, and remove "no configuration-update command".
-- [ ] T013 [P] Update `skills/ranger/SKILL.md`: add `ranger repo set` to the examples and say the name and pool are fixed after registration.
-- [ ] T014 [P] Check `agents/chief.agent.md` and `docs/run-an-experiment.md` against the contract: slot paths, `repo set` and its refusal.
+- [X] T013 [P] Update `skills/ranger/SKILL.md`: add `ranger repo set` to the examples and say the name and pool are fixed after registration.
+- [X] T014 [P] Check `agents/chief.agent.md` and `docs/run-an-experiment.md` against the contract: slot paths, `repo set` and its refusal.
   Remove Chief's fallback sentence about a Ranger version without `repo set`.
-- [ ] T015 [P] In `docs/agentic-workflow.md`, mark the feature done in the roadmap.
-- [ ] T016 Run `dotnet build .\tools\ranger\Ranger.csproj` and `dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj`, then the walkthrough in `quickstart.md`.
+- [X] T015 [P] In `docs/agentic-workflow.md`, mark the feature done in the roadmap.
+- [X] T016 Run `dotnet build .\tools\ranger\Ranger.csproj` and `dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj`, then the walkthrough in `quickstart.md`.
 
 ---
 

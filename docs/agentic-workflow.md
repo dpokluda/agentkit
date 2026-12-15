@@ -78,7 +78,7 @@ When the feature ships, mark it done here and keep the tool README current.
 | Ranger managed allocation: bounded pool, durable leases, retained release | Done |
 | [Memento handoff record](../specs/001-memento-record/spec.md) | Done: contract in `tools/clerk/memento.schema.json` |
 | [Clerk commands](../specs/002-clerk-commands/spec.md) | Done: `tools/clerk/clerk.ps1` replaces the helper scripts |
-| [Ranger slot names and capacity](../specs/003-ranger-slots-and-capacity/spec.md) | Specified: slots named `<repo>-<n>`, and a changeable slot limit |
+| [Ranger slot names and capacity](../specs/003-ranger-slots-and-capacity/spec.md) | Done: slots named `<repo>-<n>`, and `ranger repo set` changes the slot limit |
 | Ranger cleanup | Planned; needed before slots can be reused |
 | Chief worker runner | Planned |
 | Instruction improvement | Planned |
