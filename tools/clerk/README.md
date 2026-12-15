@@ -8,8 +8,10 @@ It does not discover tasks, launch workers, trigger checkpoints automatically, i
 Use it only with a trusted checkout and the job's approved paths, command and side effects.
 The tested platform is Windows with installed Git and PowerShell 7.
 
-`scripts\Install-AgentKit.ps1` adds `tools\clerk` to the user PATH when it installs into your home, so you can run it as `clerk`.
-You can also call `tools\clerk\clerk.ps1` by its full path.
+`scripts/Install-AgentKit.ps1` adds `tools/clerk` to the user PATH on Windows and configures the default Bash or Zsh startup files
+on macOS and Linux, so you can run `clerk` by name in a new terminal.
+The Unix launcher invokes `clerk.ps1` through PowerShell 7.
+You can also call `tools/clerk/clerk.ps1` by its full path.
 `Get-Help .\tools\clerk\clerk.ps1 -Full` shows every parameter.
 
 ## Commands

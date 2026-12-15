@@ -14,11 +14,17 @@ Clear and Force cannot be combined. Linked profile parents are rejected in eithe
 Later link-creation errors stop the script; earlier links remain because there is no rollback.
 WhatIf previews link creation and replacement without changing files or creating profile folders.
 
-When HomeRoot is the current user's home on Windows, the installer also sets up the tools in
-this checkout, so agents can run them by name. It publishes Ranger to tools\ranger\bin\publish
-with the .NET 10 SDK, then adds that folder and tools\clerk to the user PATH. Both tools run from
-the checkout. Clear removes both PATH entries and leaves the published Ranger in place. An isolated
-HomeRoot never builds tools or changes PATH.
+When HomeRoot is the current user's home, the installer also sets up the tools in this checkout.
+On Windows it publishes Ranger to tools\ranger\bin\publish and adds that folder and tools\clerk
+to the user PATH. On macOS and Linux, it supports the default Bash or Zsh shell, publishes Ranger
+to the same folder, and adds tools\ranger and tools\clerk to marked shell startup blocks. The
+Unix launchers expose both commands by name. Clear removes only the installer's PATH configuration
+and leaves the published Ranger in place. An isolated HomeRoot never builds tools or changes PATH.
+Ranger's workspace operations remain Windows-only; making the command available on Unix does not
+add support for those operations.
+
+On Unix, start a new shell after install or clear. The installer does not install PowerShell, Git,
+or the .NET SDK, and it does not change system-wide configuration.
 
 The installer prints one line per completed step and a summary. Redirect stream 6 to silence it.
 
@@ -138,6 +144,141 @@ function Test-AnyPathEntry([string]$Entry, [string[]]$Paths) {
     return $false
 }
 
+function Get-UnixShellProfileFiles([string]$HomePath) {
+    $shellName = [IO.Path]::GetFileName([string]$env:SHELL)
+    if ($shellName -eq 'bash') {
+        $bashrc = Join-Path $HomePath '.bashrc'
+        $loginProfile = $null
+        foreach ($candidate in @('.bash_profile', '.bash_login', '.profile')) {
+            $path = Join-Path $HomePath $candidate
+            $item = Get-ExistingItem $path
+            if ($null -ne $item) {
+                if (-not $item.PSIsContainer -and -not (Test-Link $item)) {
+                    $loginProfile = $path
+                    break
+                }
+                throw "Bash startup location '$path' is not a regular file. No links were created."
+            }
+        }
+        if (-not $loginProfile) {
+            $loginProfile = Join-Path $HomePath '.profile'
+        }
+        return @($bashrc, $loginProfile)
+    }
+
+    if ($shellName -eq 'zsh') {
+        $zshDirectory = $HomePath
+        if ($env:ZDOTDIR) {
+            if (-not [IO.Path]::IsPathRooted($env:ZDOTDIR)) {
+                throw "ZDOTDIR must be an absolute directory path. No links were created."
+            }
+            $zshDirectory = (Resolve-Path -LiteralPath $env:ZDOTDIR -ErrorAction Stop).ProviderPath
+            if (-not (Test-Path -LiteralPath $zshDirectory -PathType Container)) {
+                throw "ZDOTDIR must be an existing directory: '$zshDirectory'. No links were created."
+            }
+        }
+        return @((Join-Path $zshDirectory '.zshrc'))
+    }
+
+    throw "Tool setup supports Bash and Zsh, but the default shell '$env:SHELL' is unsupported. No links were created."
+}
+
+function Get-UnixClearProfileFiles([string]$HomePath) {
+    $paths = [Collections.Generic.List[string]]::new()
+    foreach ($name in @('.bashrc', '.bash_profile', '.bash_login', '.profile', '.zshrc')) {
+        $paths.Add((Join-Path $HomePath $name))
+    }
+    if ($env:ZDOTDIR -and [IO.Path]::IsPathRooted($env:ZDOTDIR)) {
+        $paths.Add((Join-Path $env:ZDOTDIR '.zshrc'))
+    }
+    return @($paths | Select-Object -Unique)
+}
+
+function Get-UnixPathBlockSpan([string]$Content) {
+    $startMarker = '# >>> AgentKit managed PATH v1 >>>'
+    $endMarker = '# <<< AgentKit managed PATH v1 <<<'
+    $startIndex = $Content.IndexOf($startMarker, [StringComparison]::Ordinal)
+    $endIndex = $Content.IndexOf($endMarker, [StringComparison]::Ordinal)
+    $secondStart = if ($startIndex -ge 0) { $Content.IndexOf($startMarker, $startIndex + $startMarker.Length, [StringComparison]::Ordinal) } else { -1 }
+    $secondEnd = if ($endIndex -ge 0) { $Content.IndexOf($endMarker, $endIndex + $endMarker.Length, [StringComparison]::Ordinal) } else { -1 }
+
+    if ($startIndex -lt 0 -and $endIndex -lt 0) {
+        return $null
+    }
+    if ($startIndex -lt 0 -or $endIndex -lt 0 -or $secondStart -ge 0 -or $secondEnd -ge 0 -or $startIndex -ge $endIndex) {
+        throw 'An installer-owned shell PATH block is incomplete or ambiguous. Inspect the shell startup file before retrying.'
+    }
+    if (($startIndex -gt 0 -and $Content[$startIndex - 1] -ne "`n") -or
+        ($endIndex -gt 0 -and $Content[$endIndex - 1] -notin @("`n", "`r"))) {
+        throw 'An installer-owned shell PATH marker is not on its own line. Inspect the shell startup file before retrying.'
+    }
+
+    $afterStart = $startIndex + $startMarker.Length
+    if ($afterStart -lt $Content.Length -and $Content[$afterStart] -notin @("`n", "`r")) {
+        throw 'An installer-owned shell PATH marker is not on its own line. Inspect the shell startup file before retrying.'
+    }
+
+    $afterEnd = $endIndex + $endMarker.Length
+    if ($afterEnd -lt $Content.Length -and $Content[$afterEnd] -notin @("`n", "`r")) {
+        throw 'An installer-owned shell PATH marker is not on its own line. Inspect the shell startup file before retrying.'
+    }
+    if ($afterEnd -lt $Content.Length -and $Content[$afterEnd] -eq "`r") {
+        $afterEnd++
+    }
+    if ($afterEnd -lt $Content.Length -and $Content[$afterEnd] -eq "`n") {
+        $afterEnd++
+    }
+    return [pscustomobject]@{ Start = $startIndex; Length = $afterEnd - $startIndex }
+}
+
+function ConvertTo-UnixShellLiteral([string]$Value) {
+    if ($Value.Contains(':') -or $Value.Contains("`n") -or $Value.Contains("`r")) {
+        throw "Tool path '$Value' cannot be represented safely in a Unix PATH entry."
+    }
+    return "'" + $Value.Replace("'", "'\''") + "'"
+}
+
+function New-UnixPathBlock([string[]]$Paths, [string]$NewLine) {
+    $literals = @($Paths | ForEach-Object { ConvertTo-UnixShellLiteral $_ })
+    $lines = @(
+        '# >>> AgentKit managed PATH v1 >>>'
+        "for agentkit_tool_path in $($literals -join ' '); do"
+        '    case ":${PATH-}:" in'
+        '        *":${agentkit_tool_path}:"*) ;;'
+        '        *) PATH="${PATH:+$PATH:}${agentkit_tool_path}" ;;'
+        '    esac'
+        'done'
+        'export PATH'
+        '# <<< AgentKit managed PATH v1 <<<'
+    )
+    return $lines -join $NewLine
+}
+
+function Set-UnixPathBlock([string]$Content, [string]$Block, $Span, [string]$NewLine) {
+    if ($null -ne $Span) {
+        $existing = $Content.Substring($Span.Start, $Span.Length)
+        $lineTerminator = if ($existing.EndsWith("`r`n")) { "`r`n" } elseif ($existing.EndsWith("`n") -or $existing.EndsWith("`r")) { $NewLine } else { '' }
+        return $Content.Substring(0, $Span.Start) + $Block + $lineTerminator + $Content.Substring($Span.Start + $Span.Length)
+    }
+    $separator = if ($Content.Length -eq 0 -or $Content.EndsWith("`n") -or $Content.EndsWith("`r")) { '' } else { $NewLine }
+    return $Content + $separator + $Block + $NewLine
+}
+
+function Remove-UnixPathBlock([string]$Content, $Span) {
+    return $Content.Remove($Span.Start, $Span.Length)
+}
+
+function Get-ProfileContent([string]$Path) {
+    $item = Get-ExistingItem $Path
+    if ($null -eq $item) {
+        return ''
+    }
+    if ($item.PSIsContainer -or (Test-Link $item)) {
+        throw "Shell startup location '$Path' is not a regular file. No shell configuration was changed."
+    }
+    return [IO.File]::ReadAllText($Path)
+}
+
 function Write-Step([string]$Message) {
     Write-Host "  $Message"
 }
@@ -160,15 +301,50 @@ if (-not (Test-Path -LiteralPath $homePath -PathType Container)) {
 
 # Tools come from the checkout that runs the installer, even when ContentRoot is a separate composition without tools.
 $clerkFolder = Join-Path $checkoutRoot 'tools\clerk'
-$rangerProject = Join-Path $checkoutRoot 'tools\ranger\Ranger.csproj'
-$rangerFolder = Join-Path $checkoutRoot 'tools\ranger\bin\publish'
-$toolFolders = @($clerkFolder, $rangerFolder)
-$installTools = $IsWindows -and [string]::Equals($homePath.TrimEnd('\'), $HOME.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+$rangerRoot = Join-Path $checkoutRoot 'tools\ranger'
+$rangerProject = Join-Path $rangerRoot 'Ranger.csproj'
+$rangerFolder = Join-Path $rangerRoot 'bin\publish'
+$unixToolFolders = @($rangerRoot, $clerkFolder)
+$isUnix = $IsMacOS -or $IsLinux
+$currentHomePath = (Resolve-Path -LiteralPath $HOME -ErrorAction Stop).ProviderPath
+$pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+$homePathForComparison = $homePath.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+$currentHomeForComparison = $currentHomePath.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+$isCurrentHome = [string]::Equals($homePathForComparison, $currentHomeForComparison, $pathComparison)
+$installTools = ($IsWindows -or $isUnix) -and $isCurrentHome
+$toolFolders = if ($IsWindows) { @($clerkFolder, $rangerFolder) } elseif ($isUnix) { $unixToolFolders } else { @() }
+$unixProfileFiles = @()
+if ($isCurrentHome -and -not ($IsWindows -or $isUnix) -and -not $Clear) {
+    throw 'Tool setup is supported on Windows, macOS and Linux only.'
+}
+if ($installTools -and $isUnix) {
+    if (-not $Clear) {
+        [void](New-UnixPathBlock $unixToolFolders "`n")
+    }
+    $unixProfileFiles = if ($Clear) { Get-UnixClearProfileFiles $homePath } else { Get-UnixShellProfileFiles $homePath }
+    foreach ($profileFile in $unixProfileFiles) {
+        $profileContent = Get-ProfileContent $profileFile
+        [void](Get-UnixPathBlockSpan $profileContent)
+    }
+}
 if (-not $installTools) {
-    Write-Verbose 'Tools are not built and the user PATH is left unchanged because HomeRoot is not the current user''s home.'
+    Write-Verbose 'Tools are not built and the user environment is left unchanged because HomeRoot is not the current user''s home.'
 } elseif (-not $Clear) {
     if (-not (Test-Path -LiteralPath (Join-Path $clerkFolder 'clerk.ps1') -PathType Leaf)) {
         throw "Clerk not found at '$clerkFolder'. No links were created."
+    }
+    if ($isUnix) {
+        foreach ($launcher in @((Join-Path $clerkFolder 'clerk'), (Join-Path $rangerRoot 'ranger'))) {
+            $item = Get-ExistingItem $launcher
+            if ($null -eq $item -or $item.PSIsContainer) {
+                throw "Unix tool launcher not found at '$launcher'. No links were created."
+            }
+            $mode = [IO.File]::GetUnixFileMode($launcher)
+            $executeModes = [IO.UnixFileMode]::UserExecute -bor [IO.UnixFileMode]::GroupExecute -bor [IO.UnixFileMode]::OtherExecute
+            if (($mode -band $executeModes) -eq 0) {
+                throw "Unix tool launcher is not executable: '$launcher'. No links were created."
+            }
+        }
     }
     if (-not (Test-Path -LiteralPath $rangerProject -PathType Leaf)) {
         throw "Ranger project not found at '$rangerProject'. No links were created."
@@ -242,7 +418,8 @@ if ($Clear) {
     }
 
     $pathRemoved = @()
-    if ($installTools) {
+    $unixBlocksRemoved = 0
+    if ($installTools -and $IsWindows) {
         $entries = Get-UserPathEntries
         $kept = @($entries | Where-Object { -not (Test-AnyPathEntry $_ $toolFolders) })
         $pathRemoved = @($entries | Where-Object { Test-AnyPathEntry $_ $toolFolders })
@@ -252,10 +429,27 @@ if ($Clear) {
         } elseif ($pathRemoved.Count -and -not $WhatIfPreference) {
             throw 'Removing the AgentKit tools from the user PATH was declined. The links were removed.'
         }
+    } elseif ($installTools -and $isUnix) {
+        foreach ($profileFile in $unixProfileFiles) {
+            $profileContent = Get-ProfileContent $profileFile
+            $span = Get-UnixPathBlockSpan $profileContent
+            if ($null -eq $span) { continue }
+            if (-not $PSCmdlet.ShouldProcess($profileFile, 'Remove the installer-owned PATH block')) {
+                if ($WhatIfPreference) { continue }
+                throw "Removing the tool PATH block from '$profileFile' was declined. The links were removed."
+            }
+            [IO.File]::WriteAllText($profileFile, (Remove-UnixPathBlock $profileContent $span), [Text.UTF8Encoding]::new($false))
+            Write-Step "Removed the installer-owned PATH block from '$profileFile'"
+            $unixBlocksRemoved++
+        }
     }
 
     if (-not $WhatIfPreference) {
-        Write-Host "Done: removed $removed links and $($pathRemoved.Count) user PATH entries."
+        if ($IsWindows) {
+            Write-Host "Done: removed $removed links and $($pathRemoved.Count) user PATH entries."
+        } else {
+            Write-Host "Done: removed $removed links and $unixBlocksRemoved shell PATH blocks."
+        }
         if ($installTools -and (Test-Path -LiteralPath $rangerFolder)) {
             Write-Host "The published Ranger stays in '$rangerFolder'; Ranger's state and slots are unchanged."
         }
@@ -312,7 +506,8 @@ try {
 }
 
 $pathAdded = @()
-if ($installTools) {
+$unixBlocksChanged = 0
+if ($installTools -and $IsWindows) {
     $entries = @(Get-UserPathEntries)
     foreach ($folder in $toolFolders) {
         if ($entries | Where-Object { Test-SamePathEntry $_ $folder }) {
@@ -328,12 +523,38 @@ if ($installTools) {
     } elseif ($pathAdded.Count -and -not $WhatIfPreference) {
         throw 'Adding the AgentKit tools to the user PATH was declined. The links remain.'
     }
+} elseif ($installTools -and $isUnix) {
+    foreach ($profileFile in $unixProfileFiles) {
+        $profileContent = Get-ProfileContent $profileFile
+        $newLine = if ($profileContent.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $span = Get-UnixPathBlockSpan $profileContent
+        $block = New-UnixPathBlock $unixToolFolders $newLine
+        $updatedContent = Set-UnixPathBlock $profileContent $block $span $newLine
+        if ($updatedContent -ceq $profileContent) {
+            Write-Step "'$profileFile' already has the current AgentKit PATH block"
+            continue
+        }
+        if ($PSCmdlet.ShouldProcess($profileFile, 'Add or update the AgentKit tool PATH block')) {
+            [IO.File]::WriteAllText($profileFile, $updatedContent, [Text.UTF8Encoding]::new($false))
+            Write-Step "Configured the tool PATH in '$profileFile'"
+            $unixBlocksChanged++
+        } elseif (-not $WhatIfPreference) {
+            throw "Adding the tool PATH block to '$profileFile' was declined. The links remain."
+        }
+    }
 }
 
 if (-not $WhatIfPreference) {
     $tools = if ($installTools) { ', built Ranger' } else { '' }
-    Write-Host "Done: $created new and $replacedCount replaced links$tools, $($pathAdded.Count) user PATH entries added."
-    if ($pathAdded.Count) {
-        Write-Host 'Terminals and apps that were already running keep their old PATH; restart them to use ranger and clerk.'
+    if ($IsWindows) {
+        Write-Host "Done: $created new and $replacedCount replaced links$tools, $($pathAdded.Count) user PATH entries added."
+        if ($pathAdded.Count) {
+            Write-Host 'Terminals and apps that were already running keep their old PATH; restart them to use ranger and clerk.'
+        }
+    } else {
+        Write-Host "Done: $created new and $replacedCount replaced links$tools, $unixBlocksChanged shell PATH blocks configured."
+        if ($unixBlocksChanged) {
+            Write-Host 'Terminals that were already running keep their old PATH; start a new shell to use ranger and clerk.'
+        }
     }
 }

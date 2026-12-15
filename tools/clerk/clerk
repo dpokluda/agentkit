@@ -1,0 +1,4 @@
+#!/bin/sh
+
+script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+exec pwsh -NoLogo -NoProfile -File "$script_dir/clerk.ps1" "$@"

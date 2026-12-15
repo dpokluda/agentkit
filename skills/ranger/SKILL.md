@@ -10,7 +10,9 @@ description: Maintain the workspaces with Ranger. Inspect worktree ownership and
 Make the current worktrees understandable before allocating another checkout.
 Use the `ranger` CLI for its own inventory and managed slots, and supported host tools for native session metadata.
 This skill is not a worker runner, a sandbox, or permission to create branches or remove work.
-Installing the skill does not install Git or the .NET runtime; the AgentKit installer builds the `ranger` command and puts it on PATH.
+Installing the skill does not install Git or the .NET runtime; the AgentKit installer builds the `ranger` command and makes it available on PATH.
+On macOS and Linux the command resolves by name, but Ranger's workspace operations still reject non-Windows platforms with `unsupported_platform`.
+Command discoverability is not evidence that Ranger supports workspace operations on that platform.
 Use the [Ranger README](../../tools/ranger/README.md) for prerequisites, packaging, output fields, and error codes.
 If the executable is unavailable, report that limitation rather than installing it or pretending manager leases are available.
 

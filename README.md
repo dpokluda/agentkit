@@ -83,10 +83,12 @@ Use **PowerShell 7** and a stable source checkout.
 An explicit relative `-ContentRoot` is resolved against the caller before the script navigates to `-HomeRoot`.
 The name describes its purpose: configuring local agent profiles with links to the authoring source.
 It does not configure models, MCP registrations, credentials, or tool permissions, or install Git, PowerShell, or the .NET SDK.
-When `-HomeRoot` is your own home on Windows, it also sets up the tools so agents can run `ranger` and `clerk` by name.
-It publishes Ranger to `tools\ranger\bin\publish` with the .NET 10 SDK, and adds that folder and `tools\clerk` to the user PATH.
-Both tools run from this checkout, so keep it in a stable location.
-`-Clear` removes both PATH entries, and an isolated `-HomeRoot` never builds tools or changes PATH.
+When `-HomeRoot` is your own home on Windows, macOS, or Linux, the installer also sets up the tools so they can be found by name.
+It publishes Ranger to `tools/ranger/bin/publish` with the .NET 10 SDK.
+Windows adds the publish folder and `tools/clerk` to the user PATH; macOS and Linux add `tools/ranger` and `tools/clerk` to the
+default Bash or Zsh startup files. The Unix launchers invoke the tools from this checkout, so keep it in a stable location.
+`-Clear` removes the installer's PATH configuration, and an isolated `-HomeRoot` never builds tools or changes PATH.
+Ranger's workspace operations still support Windows only; having its command on PATH on macOS or Linux does not add runtime support there.
 The installer prints each step it completes and a summary; `-WhatIf` lists the planned steps instead.
 
 From this checkout, preview and optionally exercise a temporary profile:

@@ -28,6 +28,9 @@ It must not depend on unsupervised publishing, unlimited iteration, or the agent
 Repeated corrections should lead to considered improvements in instructions or mechanical checks.
 They should not require a "remember this" request every time, nor produce an ever-growing collection of duplicate rules.
 
+The installer can expose the `ranger` and `clerk` command names on macOS and Linux, but Ranger's workspace operations remain Windows-only.
+Command availability must not be presented as support for those operations on Unix.
+
 ### Components
 
 | Component | Role | Status |

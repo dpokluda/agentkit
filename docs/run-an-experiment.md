@@ -18,6 +18,7 @@ You need the following once per machine:
   `-Force` replaces existing links but never real files or folders.
   The installer also builds Ranger and puts `ranger` and `clerk` on your user PATH; Chief calls both by name.
   Apps and terminals that were already running keep their old PATH, so restart them; `Get-Command ranger, clerk` should then list both.
+  macOS and Linux installs also expose the commands by name in Bash or Zsh, but Ranger workspace operations remain Windows-only.
 - A private folder for job records, outside every Git checkout. This guide uses `%LOCALAPPDATA%\AgentKit\jobs`:
 
   ```powershell

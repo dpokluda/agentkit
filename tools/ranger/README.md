@@ -51,12 +51,16 @@ No daemon, setup script, app database integration or automatic Chief worker is i
 ### Install for Chief
 
 Chief and the `ranger` skill call `ranger` from PATH.
-`scripts\Install-AgentKit.ps1` sets this up when it installs into your home: it publishes this project to
-`tools\ranger\bin\publish` in the same checkout and adds that folder to the user PATH, next to `tools\clerk`.
+`scripts/Install-AgentKit.ps1` sets this up when it installs into your home.
+On Windows, it publishes this project to `tools/ranger/bin/publish` in the same checkout and adds that folder to the user PATH, next to `tools/clerk`.
+On macOS and Linux, it publishes Ranger to the same folder and adds the `tools/ranger` and `tools/clerk` launchers to
+the default Bash or Zsh startup files.
 Every install publishes again, so rerunning the installer picks up the current source.
 It publishes to a folder rather than installing the .NET tool package, because a rebuild keeps the same version,
 and a same-version tool install can reuse a stale cached package.
 A running `ranger` process locks its files, so let it finish before reinstalling.
+On macOS and Linux, the command name resolves, but Ranger's workspace operations still return `unsupported_platform`;
+this installer change does not port Ranger's Windows-only filesystem and state behavior.
 
 ## Commands
 

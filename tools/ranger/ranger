@@ -1,0 +1,4 @@
+#!/bin/sh
+
+script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+exec dotnet "$script_dir/bin/publish/Ranger.dll" "$@"
