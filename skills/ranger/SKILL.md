@@ -12,8 +12,8 @@ description: Maintain the workspaces with Ranger. Inspect worktree ownership and
 When the request is only `help`, `details` or `usage`, answer it and do nothing else: no inventory, registration or allocation.
 
 - **help:** Say in two or three sentences what Ranger is for: it registers a repository with a pool folder,
-  creates one worktree slot per job with a durable lease, and keeps every slot and its candidate until the user decides.
-  Then list the commands, one line each: `repo add`, `repo set`, `list`, `inspect`, `acquire`, `release` and `doctor`.
+  creates one worktree slot per job with a durable lease, keeps every slot and its candidate until the user decides, and then recycles the slot.
+  Then list the commands, one line each: `repo add`, `repo set`, `list`, `inspect`, `acquire`, `release`, `recycle` and `doctor`.
   End with: `/ranger details` for full syntax and `/ranger usage` for examples.
 - **details:** Run `ranger --help`, then `ranger <command> --help` for each command (`ranger repo add --help` and `ranger repo set --help` for `repo`),
   and show the output as it is, because it always matches the installed version.
@@ -107,7 +107,20 @@ ranger release '<returned-workspace-id>' --lease '<returned-lease-id>' `
 Use `blocked`, `failed`, or `stopped` instead when that is the observed outcome; candidate-ready is not human acceptance.
 The recorded outcome and checkpoint path are not an independent verification result.
 Release does not reset or clean files, delete a branch, publish work, or make the slot available for reuse.
-Retained slots still count toward capacity, and cleanup, recycling, and removal are not implemented.
-Preserve retained work and report exhausted capacity rather than inventing a cleanup command.
+Retained slots count toward capacity until they are recycled.
 Use `ranger doctor --repo example --json` for diagnostics, not automatic repair or lease release.
+
+## Recycle once the user has decided
+
+Recycle a retained slot only after the user has settled its candidate: landed, committed on its branch, or explicitly discarded.
+Keeping a candidate for later means leaving its slot alone.
+
+```powershell
+ranger recycle '<returned-workspace-id>' --json
+```
+
+Recycling removes the worktree, including ignored build output, and frees its number for the next `acquire`; the branch and its commits stay.
+It refuses a slot with uncommitted changes (`dirty_workspace`); report that rather than discarding.
+Add `--discard` only when the user chose to throw the job away: it also discards uncommitted changes and deletes the branch.
+Never use `--discard` to get past a refusal.
 For native or other external checkouts, use the owning system only under separate authorization; never delete their folders through this CLI.

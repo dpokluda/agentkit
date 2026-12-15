@@ -69,6 +69,12 @@ internal sealed record RepositoryRegistration(
 internal sealed record LimitChange(string Name, string PoolRoot, int PreviousMaxSlots, int MaxSlots, int HighestSlot);
 
 /// <summary>
+/// The result of recycling a released slot: its worktree is gone and its number is free; the branch survives unless the caller discarded it.
+/// </summary>
+internal sealed record RecycleResult(string WorkspaceId, string Path, string Branch, bool BranchDeleted, bool ChangesDiscarded,
+    int IgnoredEntriesRemoved);
+
+/// <summary>
 /// Durable slot records for one registered pool. An initializing catalog signals interrupted registration,
 /// and all recorded slots count against capacity until explicitly reconciled.
 /// </summary>

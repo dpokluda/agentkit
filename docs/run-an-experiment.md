@@ -111,7 +111,8 @@ ranger list --repo <name>
 ```
 
 Chief does not stage, commit, push, open pull requests or merge on its own.
-When you have chosen a candidate, ask for the next step explicitly, for example "open a draft pull request from agentkit-17-a".
+It ends the review with one form that asks, for each job, whether to accept it (merge, pull request or commit only), keep it, or discard it.
+Keep is the default, and your choice for a job authorizes only what that choice names.
 
 ## 5. Resume after a break
 
@@ -121,17 +122,19 @@ Chief reads the memento, checks status against the live worktree, confirms the o
 
 ## 6. Clean up
 
-Keep every candidate until you have decided, including the ones you reject; they document what was tried.
 When Chief finishes a job, it releases the slot's lease with the outcome and the memento path, and the slot keeps the candidate.
-Ranger cannot free slots yet, so a retained slot keeps counting toward the pool's capacity; do not delete slot folders by hand.
+After your decision, Chief closes each job you did not keep:
+it lands the work as chosen, confirms it is preserved, saves the final memento, archives the worker session, and recycles the slot.
+Recycling removes the worktree and frees its number for the next job; the branch stays, unless you chose discard.
+A kept job holds its slot until you decide later; say "close agentkit-17-a" when you do. Do not delete slot folders by hand.
 Delete the job folders you no longer want to keep. Nothing is deleted automatically.
 
 ## What is not covered yet
 
 - **Unattended runs.** There are no enforceable time or iteration limits, and `clerk verify` waits for a command to finish.
   Stay reachable while a job runs. Night Shift will add bounded unattended runs.
-- **Freeing slots.** Ranger cleanup is not implemented, so each job keeps its slot.
-  When a pool is full, Chief shows what each slot holds, and you can ask it to raise the limit.
+- **Pushing from worker sessions.** A worker pushes with the GitHub account linked to its app project.
+  If that account cannot write to the repository, pushes fail; link the right account, or push from your own terminal.
 - **Automatic checkpoints.** Chief saves mementos because its instructions tell it to, not because a hook enforces it.
   If a session ends abruptly, the latest memento may be older than the work.
 - **Isolation.** A worktree separates files, not credentials, processes or network access. Approve check commands with that in mind.

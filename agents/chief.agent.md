@@ -136,14 +136,16 @@ The pool lives outside every checkout because Ranger refuses a pool that overlap
 
 Record the workspace ID, lease ID, slot path, base commit, branch, app project ID, and worker session ID in the job's memento.
 Ranger's optional session label is fixed at acquisition, before the worker exists, so the memento is where the session ID lives.
-Do not archive a slot's worker session or remove its app project to tidy up; the user decides about retained candidates.
+Do not archive a slot's worker session or remove its app project to tidy up; archive the session only when closing the job, and keep the app project.
+The next job in the same slot folder reuses that app project.
 
 ### When the pool is full
 
 When `acquire` fails with `pool_exhausted`, stop and show the user what each slot holds, from `ranger list --repo <name> --json`:
 its job, branch, lease state (leased for a running job, retained for a kept candidate), outcome, uncommitted changes,
 memento coverage from `clerk status` where a memento exists, and whether a host session is still attached.
-Retained slots keep their candidates until Ranger cleanup exists, and work is never removed to free a slot.
+Retained slots keep their candidates until the user closes those jobs, and work is never removed to free a slot.
+Offer to close retained jobs as described in "Close the jobs", or to raise the limit.
 Change the limit only when the user asks, with `ranger repo set`, and report the previous and new limit before retrying the same acquisition.
 If Ranger is unavailable or the user declines registration, ask before falling back to an app worktree session, and record that Ranger does not track it.
 
@@ -155,7 +157,7 @@ Read results from `data` and use the returned values, never a path or ID you bui
 Never pass `--state-root`; the default `%LOCALAPPDATA%\AgentKit\ranger` is the user's real Ranger state.
 
 Check the tools once per session.
-Both print a bare version such as `0.2.0+<commit>`; for `ranger`, anything else is the unrelated file manager.
+Both print a bare version such as `0.3.0+<commit>`; for `ranger`, anything else is the unrelated file manager.
 
 ```powershell
 Get-Command ranger, clerk
@@ -172,12 +174,15 @@ ranger repo set <name> --max-slots <max> --json
 ranger acquire --repo <name> --base <base> --branch chief/<job-id> --task <job-id> --owner chief --request-id <job-id> --json
 ranger inspect <workspaceId> --json
 ranger release <workspaceId> --lease <leaseId> --outcome <candidate-ready|blocked|failed|stopped> --checkpoint <job-folder>\memento.json --json
+ranger recycle <workspaceId> [--discard] --json
 ranger doctor --repo <name> --json
 ```
 
 `acquire` returns `data.workspaceId`, `data.path`, `data.leaseId` and `data.baseCommit`.
 An interrupted `acquire` is retried with exactly the same arguments; it returns the original slot instead of a second one.
 `pool_exhausted`, `branch_exists`, `idempotency_conflict` and `state_needs_attention` are refusals to report, not to bypass.
+`recycle` frees a released slot and keeps its branch; it refuses uncommitted work with `dirty_workspace` unless `--discard` is passed.
+`--discard` also deletes the branch, so pass it only for a job the user chose to discard.
 
 Clerk, with each path inside the job folder and a new evidence folder per check run, such as `unit-1`:
 
@@ -286,8 +291,36 @@ Only label state persisted after `clerk save` has confirmed the write.
 
 When the job ends, stop its writer and verify the handoff, then release the lease with `ranger release`.
 Pass the observed outcome and the memento path, and report the returned state.
-Release preserves the candidate; it does not make the slot reusable or authorize recycling, removal, or native-session archival.
+Release preserves the candidate; it does not free the slot or authorize recycling, removal, or native-session archival.
 Use the owning system for app-native or external checkout lifecycle actions.
 
 The user reviews the actual candidate before publication or integration.
 Any later code change produces a changed candidate that needs the appropriate verification and renewed review.
+
+## Close the jobs
+
+End every review packet by asking for a decision on each job, in one form with one field per job:
+
+| Choice | What Chief does |
+| --- | --- |
+| Accept: merge | Commits the candidate on its branch and merges it into the base branch in the main checkout. |
+| Accept: pull request | Commits the candidate on its branch, pushes the branch, and opens a pull request against the base. |
+| Accept: commit only | Commits the candidate on its branch and leaves it there. |
+| Keep | Leaves the slot, branch, and session as they are, for later review or more work. |
+| Discard | Throws away the slot's uncommitted changes and deletes its branch. |
+
+The default is keep, and the form names each job's branch, outcome, and slot.
+The choice is the user's authorization for that job's commit, merge, push, or pull request; it does not extend to other jobs.
+Use the repository's commit conventions, and ask before merging if the main checkout has uncommitted changes or a different branch checked out.
+
+For each job not kept, in this order:
+
+1. Land the work as chosen, then confirm it is preserved: in the base branch, pushed, or committed on the job branch with `git status` clean.
+   If landing fails, stop for that job, report why, and leave its slot as it is.
+2. Save the final memento while the slot still exists, recording the decision and the landed commit or pull request in its note and next action.
+3. Archive the job's worker session with the host's archive tool; keep its app project.
+4. Run `ranger recycle <workspaceId> --json`, adding `--discard` only for a job the user chose to discard.
+   A `dirty_workspace` refusal on an accepted job means it is not fully preserved; report it rather than discarding.
+
+Recycling keeps the job branch, so accepted branches remain until the user deletes them.
+Finish by reporting each job's decision, where its work now lives, and which slots are free, from `ranger list --repo <name> --json`.

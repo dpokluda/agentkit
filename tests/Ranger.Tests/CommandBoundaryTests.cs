@@ -83,7 +83,6 @@ public sealed class CommandBoundaryTests
 
     [TestMethod]
     [DataRow("cleanup")]
-    [DataRow("recycle")]
     [DataRow("remove")]
     public async Task DeferredMutationsAreRejectedWithoutCreatingRuntimeState(string command)
     {

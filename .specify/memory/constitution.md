@@ -1,20 +1,3 @@
-<!--
-Sync Impact Report (for review only; remove before committing)
-Version change: 1.1.0 -> 1.2.0 (MINOR: materially expands guidance for command-line tools)
-Modified principles: V. Explicit Contracts
-  Adds one shared command-line interface: --help, --version, kebab-case options, --json with a common envelope,
-  and the same exit-code meanings in every tool.
-Modified sections: Scope and Constraints
-  Technology: command-line tools are C# on .NET 10 with System.CommandLine; PowerShell is for setup and glue scripts.
-  Replaces "PowerShell for simple entry points; C# only where durable state, concurrency, or recovery justify it."
-Modified sections: Development Workflow
-  Tests stay small for these helper tools: the happy path and the major refusals; setup and glue scripts have no tests.
-Added sections: none
-Removed sections: none
-Templates: no changes required; plan-template.md reads this file at runtime.
-Deferred items: none; feature 007 ported Clerk to C# in the same change.
--->
-
 # AgentKit Constitution
 
 AgentKit is a public collection of agent instructions, agent profiles, skills, and local tools for supervised agentic development.

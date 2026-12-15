@@ -45,16 +45,20 @@ Resume agentkit-17 from %LOCALAPPDATA%\AgentKit\jobs\agentkit-17\memento.json
 
 ## When every worktree is in use
 
-Chief stops and shows what each worktree holds. After reviewing it, either decide what to keep or raise the limit:
+Chief stops and shows what each worktree holds. After reviewing it, close jobs you have settled or raise the limit:
 
 ```text
+Close agentkit-12-a and agentkit-12-b; both are merged.
 All five are still needed. Raise the agentkit limit to 10 and continue.
 ```
 
 ## After the review
 
-Chief never publishes on its own. Ask for the next step explicitly:
+Chief never publishes on its own. It ends the review with one form, asking for a decision on each job:
+accept (merge, pull request or commit only), keep, or discard. Keep is the default.
+For each job not kept, Chief lands the work as chosen, saves the final memento, archives the worker session and recycles the worktree.
+You can also give the decision in your own words:
 
 ```text
-Open a draft pull request from agentkit-17-a.
+Merge agentkit-17-a into main and discard agentkit-17-b.
 ```

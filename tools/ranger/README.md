@@ -3,22 +3,22 @@
 **Maintains the workspaces.**
 
 `ranger` inventories the Git worktrees of explicitly registered clones and allocates fresh, bounded worktrees for local tasks.
-Leases are durable, and release preserves the candidate rather than preparing it for reuse.
+Leases are durable, and release preserves the candidate; recycling, a separate and explicit step, frees the slot for the next job.
 This is a Windows/local-disk first implementation of Ranger's inventory and managed allocation.
 See the [agentic workflow roadmap](../../docs/agentic-workflow.md) for what is planned next.
 Non-Windows execution is explicitly unsupported; there is no untested alternate path-resolution implementation.
 It is not a worker runner or a sandbox.
 
-Cleanup, recycling and removal are deferred.
-There are no working `cleanup`, `recycle` or `remove` commands.
-Retained candidates, failed creations and active leases continue to occupy capacity.
-The tool never evicts work, resets files, deletes branches, kills workers, fetches, commits or publishes.
+Slot removal and pool-wide cleanup are deferred; there are no `cleanup` or `remove` commands.
+Retained candidates, failed creations and active leases occupy capacity until a retained slot is recycled.
+The tool never evicts work, kills workers, fetches, commits or publishes.
+It discards uncommitted changes and deletes a branch only when `recycle --discard` asks for it.
 
 ## Build and run
 
 The source project is `tools\ranger\Ranger.csproj`.
 It requires the .NET 10 SDK to build and installed Git on `PATH`.
-The .NET tool package is `AgentKit.Ranger`, version `0.2.0`, with executable name `ranger`.
+The .NET tool package is `AgentKit.Ranger`, version `0.3.0`, with executable name `ranger`.
 An unrelated terminal file manager is also called `ranger`; if both are installed, invoke this tool by its full path.
 The packaged tool requires the .NET 10 runtime.
 
@@ -41,7 +41,7 @@ If installation is separately authorized, use an isolated tool directory first:
 
 ```powershell
 $toolRoot = Join-Path ([IO.Path]::GetTempPath()) 'agentkit-ranger-tools'
-dotnet tool install AgentKit.Ranger --version 0.2.0 --add-source $packageRoot --tool-path $toolRoot
+dotnet tool install AgentKit.Ranger --version 0.3.0 --add-source $packageRoot --tool-path $toolRoot
 & (Join-Path $toolRoot 'ranger.exe') --help
 ```
 
@@ -77,6 +77,7 @@ ranger list [--repo <name>]
 ranger inspect <workspace-id>
 ranger acquire --repo <name> --base <local-ref-or-commit> --branch <new-branch> --task <task-id> --owner <owner-id> --request-id <id> [--session <session-id>]
 ranger release <workspace-id> --lease <lease-id> --outcome <candidate-ready|blocked|failed|stopped> [--checkpoint <path>]
+ranger recycle <workspace-id> [--discard]
 ranger doctor [--repo <name>]
 ```
 
@@ -120,6 +121,16 @@ An identical release retry succeeds; a stale lease or an attempt to rewrite an e
 `candidate-ready` is not a test verdict or human acceptance.
 An optional checkpoint is only a path reference; missing/inaccessible references produce warnings and are not reported as persisted evidence.
 
+Recycling frees a retained slot so its number and folder can be used again; the next `acquire` takes the lowest free number.
+It removes the worktree with Git, including ignored files such as build output, and drops the slot from the catalog.
+The slot's branch and its commits stay in the clone.
+Without `--discard`, a slot with tracked changes or untracked files is refused with `dirty_workspace`, so commit or move that work first.
+With `--discard`, uncommitted changes are thrown away and the branch is deleted, even if it has commits nothing else contains.
+A leased slot is refused with `active_lease`, a Git-locked one with `git_worktree_locked`, and one that is creating, needs attention,
+or has a merge, rebase or similar operation in progress with `state_needs_attention`.
+The result has `workspaceId`, `path`, `branch`, `branchDeleted`, `changesDiscarded` and `ignoredEntriesRemoved`.
+If recycling is interrupted, the slot is left as needing attention rather than looking healthy.
+
 ## A disposable example
 
 Use an existing trusted test clone, explicit temporary state and an empty pool:
@@ -132,11 +143,12 @@ ranger list --repo example --state-root $state --json
 $allocation = ranger acquire --repo example --base main --branch task/T017 --task T017 --owner local-job --request-id job-T017 --state-root $state --json | ConvertFrom-Json
 ranger inspect $allocation.data.workspaceId --state-root $state --json
 ranger release $allocation.data.workspaceId --lease $allocation.data.leaseId --outcome candidate-ready --state-root $state --json
+ranger recycle $allocation.data.workspaceId --state-root $state --json
 ranger doctor --repo example --state-root $state --json
 ```
 
 The example does not run a worker.
-After release the slot remains on disk and consumes capacity; no cleanup operation is implied.
+After release the slot remains on disk and consumes capacity until it is recycled; recycling keeps the `task/T017` branch.
 Keep the returned workspace ID, path, request ID and lease with the job's authorized handoff.
 Do not store runtime state or private checkpoints in the public AgentKit source tree.
 
@@ -218,10 +230,11 @@ Host session/automation and process-activity coverage remain explicitly unavaila
 | `4` | Git/IO failure, cancellation, incomplete observation or state requiring attention. |
 
 Implemented refusal/error codes include `pool_exhausted`, `limit_below_slots`, `idempotency_conflict`, `registration_conflict`, `branch_exists`, `stale_lease`,
+`active_lease`, `dirty_workspace`, `git_worktree_locked`,
 `external_owner`, `unsupported_repository_mode`, `invalid_arguments`, `invalid_branch`, `invalid_ref`, `invalid_outcome`,
 `repo_not_found`, `workspace_not_found`, `state_busy`, `cannot_verify`, `state_needs_attention`, `unsupported_platform` and `operation_cancelled`.
-`active_lease` and `dirty_workspace` are inventory blockers, not evidence that release is destructive or forbidden.
-`stale_plan` is not emitted because cleanup planning/application is not implemented.
+In inventory, `active_lease` and `dirty_workspace` are blockers that explain why a slot is not free; `recycle` returns them as refusals.
+`stale_plan` is not emitted because pool-wide cleanup planning is not implemented.
 Callers should tolerate additional diagnostic codes and fields within schema version 1.
 
 ## Focused verification

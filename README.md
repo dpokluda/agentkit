@@ -253,8 +253,9 @@ These definitions do not sandbox tools, enforce spending limits, schedule jobs, 
 ## Local workflow tools
 
 [Ranger](tools/ranger/README.md) targets Windows/local disks and uses .NET 10, System.CommandLine, and installed Git.
-It registers existing clones, inventories worktrees, allocates bounded fresh slots with durable leases, and releases candidates into retained state.
-Retained slots still consume capacity; recycling, removal, and an external worker runner are not implemented.
+It registers existing clones, inventories worktrees, allocates bounded fresh slots with durable leases, releases candidates into retained state,
+and recycles a retained slot once the user has decided about its candidate.
+Slot removal and an external worker runner are not implemented.
 State defaults to `%LOCALAPPDATA%\AgentKit\ranger`, outside source checkouts, with an explicit `--state-root` override.
 The standalone CLI reports unknown app/session metadata rather than inferring it from worktree names.
 

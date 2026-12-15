@@ -38,9 +38,20 @@ Stop the job's writer first. Release records the outcome and keeps the slot and 
 ranger release <workspace-id> --lease <lease-id> --outcome candidate-ready --checkpoint C:\private\jobs\agentkit-17\memento.json
 ```
 
+## Free a slot after the decision
+
+Once the job's work is merged, pushed or committed on its branch, recycle the slot. The branch stays; the number is free again.
+A slot with uncommitted changes is refused. Use `--discard` only for a job you chose to throw away: it also deletes the branch.
+
+```powershell
+ranger recycle <workspace-id>
+ranger recycle <workspace-id> --discard
+```
+
 ## Make room when every slot is still needed
 
-When `acquire` fails with `pool_exhausted`, check what each slot holds, then raise the limit.
+When `acquire` fails with `pool_exhausted`, check what each slot holds.
+Recycle slots whose jobs are settled, or raise the limit when every slot is still needed.
 A lower limit is refused while a higher slot number is in use.
 
 ```powershell

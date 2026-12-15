@@ -95,6 +95,14 @@ internal static class Program
             result.GetValue(outcome)!, result.GetValue(checkpoint), token));
         root.Subcommands.Add(release);
 
+        var recycle = new Command("recycle", "Free a released slot: remove its worktree and keep its branch, unless --discard.");
+        var recycleId = new Argument<string>("workspace-id");
+        var discard = new Option<bool>("--discard") { Description = "Also throw away uncommitted changes and delete the slot's branch." };
+        recycle.Arguments.Add(recycleId);
+        recycle.Options.Add(discard);
+        Bind(recycle, (manager, result, token) => manager.RecycleAsync(result.GetValue(recycleId)!, result.GetValue(discard), token));
+        root.Subcommands.Add(recycle);
+
         var doctor = new Command("doctor", "Read-only diagnostics for clone/pool/catalog mismatches; no automatic repair.");
         var doctorRepo = new Option<string?>("--repo") { Description = "Filter diagnostics to one registered repository." };
         doctor.Options.Add(doctorRepo);
@@ -208,6 +216,11 @@ internal static class Program
                         await output.WriteLineAsync(
                             $"Limit for {change.Name} {direction} from {change.PreviousMaxSlots} to {change.MaxSlots}.");
                     }
+                    break;
+                case RecycleResult recycled:
+                    await output.WriteLineAsync($"Recycled {recycled.WorkspaceId}; {recycled.Path} is free for the next job.");
+                    await output.WriteLineAsync($"Branch {recycled.Branch} {(recycled.BranchDeleted ? "deleted" : "kept")}; "
+                        + $"changes discarded: {(recycled.ChangesDiscarded ? "yes" : "no")}; ignored entries removed: {recycled.IgnoredEntriesRemoved}");
                     break;
                 case AcquisitionResult acquisition:
                     await output.WriteLineAsync($"{acquisition.WorkspaceId}  {acquisition.State}  {acquisition.Path}");

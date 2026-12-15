@@ -13,7 +13,7 @@ internal sealed class WorkspaceManager(StateStore store, Git git)
         new("activity_unknown", "No worker/process observer is integrated; leases do not prove writer activity or absence."),
         new("session_metadata_unavailable", "Host session/automation coverage is unavailable; supplied session IDs are caller-reported."),
         new("remote_freshness_unknown", "Only local Git evidence is used; no fetch or server freshness check is performed."),
-        new("cleanup_deferred", "Recycling, cleanup and removal are not implemented; retained slots continue to consume capacity.")
+        new("cleanup_deferred", "Retained slots consume capacity until recycled; slot removal is not implemented.")
     ];
 
     /// <summary>Registers an existing clone and a separate empty pool; an identical registration is safe to retry.</summary>
@@ -363,6 +363,104 @@ internal sealed class WorkspaceManager(StateStore store, Git git)
             }
 
             return Response.Success(AcquisitionResult.From(repo, slot), warnings);
+        }
+
+        var inventory = await ReadInventoryAsync(registry, null, cancellationToken);
+        if (inventory.Workspaces.Any(workspace => workspace.WorkspaceId == workspaceId))
+        {
+            throw new WorkspaceException("external_owner", "This worktree is report-only and is not owned by ranger.", 3);
+        }
+
+        throw new WorkspaceException("workspace_not_found", "No registered workspace has that ID.", 2);
+    }
+
+    /// <summary>
+    /// Frees a released slot by removing its worktree and catalog record, so the next acquisition can reuse its number and folder.
+    /// The branch and its commits are kept unless the caller explicitly discards them along with any uncommitted changes.
+    /// </summary>
+    internal async Task<Response> RecycleAsync(string workspaceId, bool discard, CancellationToken cancellationToken)
+    {
+        RequireText(workspaceId, "workspace-id");
+        using var operationLock = await store.LockAsync(cancellationToken);
+        var registry = store.ReadRegistry();
+        foreach (var repo in registry.Repositories)
+        {
+            var catalog = store.ReadCatalog(repo);
+            var slot = catalog.Slots.SingleOrDefault(candidate => candidate.WorkspaceId == workspaceId);
+            if (slot is null)
+            {
+                continue;
+            }
+
+            if (slot.State == "leased")
+            {
+                throw new WorkspaceException("active_lease", "The slot is still leased; stop its writer and release the lease first.", 3);
+            }
+
+            if (slot.State != "retained")
+            {
+                throw StateStore.Attention($"The slot is {slot.State}, not retained; inspect it before recycling. {slot.LastError}".TrimEnd());
+            }
+
+            var worktrees = await ValidateOwnedPoolAsync(repo, catalog, cancellationToken);
+            var worktree = worktrees.Single(candidate => Paths.Equal(candidate.Path, slot.Path));
+            if (worktree.Locked)
+            {
+                throw new WorkspaceException("git_worktree_locked", $"Git has the worktree locked: {worktree.LockReason ?? "no reason given"}.", 3);
+            }
+
+            var operations = await git.OperationsAsync(slot.Path, cancellationToken);
+            if (operations.Count > 0)
+            {
+                throw StateStore.Attention($"The slot has in-progress Git state: {string.Join(", ", operations)}.");
+            }
+
+            var content = await git.ContentAsync(slot.Path, cancellationToken);
+            var dirty = content.TrackedChanges > 0 || content.UntrackedEntries > 0;
+            if (dirty && !discard)
+            {
+                throw new WorkspaceException("dirty_workspace",
+                    $"The slot has {content.TrackedChanges} changed and {content.UntrackedEntries} untracked entries; commit or move them, "
+                        + "or recycle with --discard to throw them away.", 3);
+            }
+
+            // Persist intent first: an interrupted removal must surface as needing attention, not as a healthy retained slot.
+            slot.State = "needs-attention";
+            slot.LastError = "Recycling started and did not finish; inspect the slot folder and branch before continuing.";
+            store.SaveCatalog(repo, catalog);
+
+            var branch = slot.Parameters.Branch;
+            var branchDeleted = false;
+            try
+            {
+                var remove = discard ? new[] { "worktree", "remove", "--force", "--", slot.Path } : ["worktree", "remove", "--", slot.Path];
+                await git.RequiredAsync(repo.RepositoryPath, cancellationToken, remove);
+                if (discard)
+                {
+                    var deleted = await git.RunAsync(repo.RepositoryPath, cancellationToken, "branch", "-D", "--", branch);
+                    var missing = await git.RunAsync(repo.RepositoryPath, cancellationToken,
+                        "show-ref", "--verify", "--quiet", "--", "refs/heads/" + branch);
+                    if (missing.ExitCode == 0)
+                    {
+                        throw new WorkspaceException("cannot_verify", $"The branch could not be deleted: {deleted.Error.Trim()}");
+                    }
+
+                    branchDeleted = deleted.ExitCode == 0;
+                }
+
+                catalog.Slots.Remove(slot);
+                store.SaveCatalog(repo, catalog);
+            }
+            catch (Exception exception) when (exception is WorkspaceException or IOException
+                or UnauthorizedAccessException or OperationCanceledException)
+            {
+                slot.LastError = $"Recycling did not finish; files and refs may be partly removed. {exception.Message}";
+                store.SaveCatalog(repo, catalog);
+                throw StateStore.Attention(slot.LastError);
+            }
+
+            return Response.Success(new RecycleResult(slot.WorkspaceId, slot.Path, branch, branchDeleted, discard && dirty,
+                content.IgnoredEntries));
         }
 
         var inventory = await ReadInventoryAsync(registry, null, cancellationToken);

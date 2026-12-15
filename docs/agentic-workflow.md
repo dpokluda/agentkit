@@ -36,7 +36,7 @@ Command availability must not be presented as support for those operations on Un
 | Component | Role | Status |
 | --- | --- | --- |
 | **Chief** | Coordinates the work: delegation, orchestration, and supervision. | [Agent profile](../agents/chief.agent.md); runs workers as native app sessions in Ranger slots. |
-| **Ranger** | Maintains the workspaces: worktree provisioning and lifecycle management. | [`ranger` CLI](../tools/ranger/README.md): inventory, allocation, and leases. Cleanup is planned. |
+| **Ranger** | Maintains the workspaces: worktree provisioning and lifecycle management. | [`ranger` CLI](../tools/ranger/README.md): inventory, allocation, leases, and recycling. Removal is planned. |
 | **Clerk** | Maintains the records: session state, checkpoints, recovery, reporting, and handover. | [`clerk` command](../tools/clerk/README.md): save, show and check a memento, and record one local check. |
 | **Memento** | The record Clerk preserves for a job. | [Version 2](../tools/clerk/memento.schema.json), written by `clerk save`. |
 | **Night Shift** | A bounded, unattended mode of Chief. | Planned. |
@@ -50,7 +50,8 @@ Chief hands the work to one worker in an isolated checkout.
 Ranger allocates that checkout as a slot, and Chief starts a native app session inside it by adding the slot to the app as a project.
 At each checkpoint, Clerk saves the job's state, decisions, and next step, and records the checks it ran against the exact code.
 Chief reviews the actual changes against the spec and the engineering standard, then returns a review-ready candidate.
-The developer reviews it and decides what ships; the checkout stays preserved until that decision is made.
+The developer reviews it and decides, per job, to accept, keep, or discard it; the checkout stays preserved until that decision is made.
+Chief then lands accepted work as chosen, saves the final memento, and has Ranger recycle the slot for the next job.
 
 ### Design boundaries
 
@@ -83,18 +84,22 @@ When the feature ships, mark it done here and keep the tool README current.
 | [Clerk commands](../specs/002-clerk-commands/spec.md) | Done: one `clerk` command replaces the helper scripts |
 | [Ranger slot names and capacity](../specs/003-ranger-slots-and-capacity/spec.md) | Done: slots named `<repo>-<n>`, and `ranger repo set` changes the slot limit |
 | [Clerk on the shared tool interface](../specs/007-clerk-csharp/spec.md) | Done: Clerk rewritten in C# with the same interface as Ranger |
-| Ranger cleanup | Planned; needed before slots can be reused |
+| [Slot recycling and job close-out](../specs/008-slot-recycle/spec.md) | Done: `ranger recycle`, and Chief asks accept, keep, or discard per job |
+| Ranger removal and pool cleanup | Planned |
 | Chief worker runner | Planned |
 | Instruction improvement | Planned |
 | Night Shift | Planned; depends on the runner and on Clerk and Memento |
 
-### Ranger cleanup
+### Ranger removal and pool cleanup
 
-Goal: return reviewed, retained slots to the pool or remove them, without risking unpreserved work.
+Recycling a single slot after the user's decision is done (spec 008).
+What remains is removing a slot for good and planning cleanup across a pool, for example after a repository is retired.
+The notes below come from the original cleanup discussion.
+Where they differ from spec 008, the spec wins: recycling removes ignored files, and it is one command rather than plan and apply.
 
 ```text
 available -> leased -> retained
-retained -> available       only through approved recycling
+retained -> available       through recycling (done)
 retained -> removed         only through approved removal
 interrupted or uncertain -> needs-attention
 ```
@@ -115,7 +120,7 @@ interrupted or uncertain -> needs-attention
 - **Remote evidence:** cached refs are not current remote state.
   Offline inspection must still work, but a remote-dependent decision may be blocked without current evidence.
 - **Ownership:** app and manual checkouts stay report-only; point to their owning system instead.
-- **Errors:** add `dirty_workspace` and `stale_plan` refusals alongside the existing codes.
+- **Errors:** `dirty_workspace` exists since spec 008; add `stale_plan` if planned cleanup is built.
 
 ### Chief worker runner
 

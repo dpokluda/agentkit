@@ -84,6 +84,52 @@ public sealed class OwnershipTests
     }
 
     [TestMethod]
+    public async Task RecyclingAReleasedSlotKeepsItsBranchAndFreesItsNumberForTheNextJob()
+    {
+        using var fixture = await GitFixture.CreateAsync();
+        await fixture.RegisterAsync(maxSlots: 1);
+        var first = await fixture.AcquireAsync("first", "task/first");
+        var path = first.Data.GetProperty("path").GetString()!;
+        await File.WriteAllTextAsync(Path.Combine(path, "build.tmp"), "ignored output");
+        await fixture.CliAsync("release", first.Data.GetProperty("workspaceId").GetString()!, "--lease",
+            first.Data.GetProperty("leaseId").GetString()!, "--outcome", "candidate-ready");
+
+        var recycled = await fixture.CliAsync("recycle", first.Data.GetProperty("workspaceId").GetString()!);
+        var next = await fixture.AcquireAsync("second", "task/second");
+
+        Assert.AreEqual(0, recycled.ExitCode);
+        Assert.IsFalse(recycled.Data.GetProperty("branchDeleted").GetBoolean());
+        Assert.AreEqual(1, recycled.Data.GetProperty("ignoredEntriesRemoved").GetInt32());
+        Assert.Contains("task/first", await fixture.GitAsync("branch", "--list"));
+        Assert.AreEqual(path, next.Data.GetProperty("path").GetString());
+    }
+
+    [TestMethod]
+    public async Task RecyclingRefusesLeasedOrDirtySlotsUntilTheUserDiscards()
+    {
+        using var fixture = await GitFixture.CreateAsync();
+        await fixture.RegisterAsync();
+        var acquired = await fixture.AcquireAsync("first", "task/first");
+        var workspace = acquired.Data.GetProperty("workspaceId").GetString()!;
+        var path = acquired.Data.GetProperty("path").GetString()!;
+        await File.AppendAllTextAsync(Path.Combine(path, "tracked.txt"), "candidate");
+
+        var leased = await fixture.CliAsync("recycle", workspace);
+        await fixture.CliAsync("release", workspace, "--lease", acquired.Data.GetProperty("leaseId").GetString()!, "--outcome", "stopped");
+        var dirty = await fixture.CliAsync("recycle", workspace);
+        var keptContent = await File.ReadAllTextAsync(Path.Combine(path, "tracked.txt"));
+        var discarded = await fixture.CliAsync("recycle", workspace, "--discard");
+
+        Assert.AreEqual("active_lease", leased.ErrorCode);
+        Assert.AreEqual(("dirty_workspace", 3), (dirty.ErrorCode, dirty.ExitCode));
+        Assert.EndsWith("candidate", keptContent);
+        Assert.AreEqual(0, discarded.ExitCode);
+        Assert.IsTrue(discarded.Data.GetProperty("branchDeleted").GetBoolean());
+        Assert.IsFalse(Directory.Exists(path));
+        Assert.DoesNotContain("task/first", await fixture.GitAsync("branch", "--list"));
+    }
+
+    [TestMethod]
     public async Task DetachedExternalWorktreesStayReportOnlyAndStatusParsesRenamesAndGitLocks()
     {
         using var fixture = await GitFixture.CreateAsync();
