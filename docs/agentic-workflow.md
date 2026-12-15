@@ -32,7 +32,7 @@ They should not require a "remember this" request every time, nor produce an eve
 
 | Component | Role | Status |
 | --- | --- | --- |
-| **Chief** | Coordinates the work: delegation, orchestration, and supervision. | [Agent profile](../agents/chief.agent.md); uses the host's native sessions for workers. |
+| **Chief** | Coordinates the work: delegation, orchestration, and supervision. | [Agent profile](../agents/chief.agent.md); runs workers as native app sessions in Ranger slots. |
 | **Ranger** | Maintains the workspaces: worktree provisioning and lifecycle management. | [`ranger` CLI](../tools/ranger/README.md): inventory, allocation, and leases. Cleanup is planned. |
 | **Clerk** | Maintains the records: session state, checkpoints, recovery, reporting, and handover. | [`clerk` command](../tools/clerk/README.md): save, show and check a memento, and record one local check. |
 | **Memento** | The record Clerk preserves for a job. | [Version 2](../tools/clerk/memento.schema.json), written by `clerk save`. |
@@ -44,8 +44,7 @@ Worker execution, local verification, and instruction improvement are capabiliti
 
 A job starts when the developer gives Chief an approved Spec Kit task or a bounded experiment, with agreed checks and stopping conditions.
 Chief hands the work to one worker in an isolated checkout.
-Today that is a native app session in its own worktree.
-A Ranger slot becomes useful for workers once a runner can start a worker inside it.
+Ranger allocates that checkout as a slot, and Chief starts a native app session inside it by adding the slot to the app as a project.
 At each checkpoint, Clerk saves the job's state, decisions, and next step, and records the checks it ran against the exact code.
 Chief reviews the actual changes against the spec and the engineering standard, then returns a review-ready candidate.
 The developer reviews it and decides what ships; the checkout stays preserved until that decision is made.
@@ -79,7 +78,8 @@ When the feature ships, mark it done here and keep the tool README current.
 | Ranger managed allocation: bounded pool, durable leases, retained release | Done |
 | [Memento handoff record](../specs/001-memento-record/spec.md) | Done: contract in `tools/clerk/memento.schema.json` |
 | [Clerk commands](../specs/002-clerk-commands/spec.md) | Done: `tools/clerk/clerk.ps1` replaces the helper scripts |
-| Ranger cleanup | Planned |
+| [Ranger slot names and capacity](../specs/003-ranger-slots-and-capacity/spec.md) | Specified: slots named `<repo>-<n>`, and a changeable slot limit |
+| Ranger cleanup | Planned; needed before slots can be reused |
 | Chief worker runner | Planned |
 | Instruction improvement | Planned |
 | Night Shift | Planned; depends on the runner and on Clerk and Memento |
@@ -117,8 +117,8 @@ interrupted or uncertain -> needs-attention
 
 Goal: start one approved coding-agent job inside an allocated checkout, and observe, stop, and resume it reliably.
 
-- **Host boundary:** Chief can stay in the app's main coordinator session while the runner starts the worker in the leased checkout.
-  Native app sessions do not use Ranger slots, and external workers do not appear as app sessions, so visibility must be explicit.
+- **Host boundary:** inside the app, Chief already runs native sessions in Ranger slots by adding each slot as a project.
+  The runner is for workers started outside the app, which do not appear as app sessions, so visibility must be explicit.
   Verify the worker CLI's actual flags, permissions, headless behavior, and resume protocol before relying on them.
 - **Job brief:** repository, approved task IDs and spec paths, mode, acceptance criteria, non-goals, delegated decisions, and base ref.
   It also names the approved checks and their side effects, the provider and permission profile, stopping conditions and limits, and the memento destination.

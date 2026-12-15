@@ -82,7 +82,12 @@ Use **PowerShell 7** and a stable source checkout.
 `scripts/Install-AgentKit.ps1` defaults `-ContentRoot` to its parent AgentKit directory, not the caller's working directory.
 An explicit relative `-ContentRoot` is resolved against the caller before the script navigates to `-HomeRoot`.
 The name describes its purpose: configuring local agent profiles with links to the authoring source.
-It does not configure models, MCP registrations, credentials, or tool permissions, or install .NET tools and their dependencies.
+It does not configure models, MCP registrations, credentials, or tool permissions, or install Git, PowerShell, or the .NET SDK.
+When `-HomeRoot` is your own home on Windows, it also sets up the tools so agents can run `ranger` and `clerk` by name.
+It publishes Ranger to `tools\ranger\bin\publish` with the .NET 10 SDK, and adds that folder and `tools\clerk` to the user PATH.
+Both tools run from this checkout, so keep it in a stable location.
+`-Clear` removes both PATH entries, and an isolated `-HomeRoot` never builds tools or changes PATH.
+The installer prints each step it completes and a summary; `-WhatIf` lists the planned steps instead.
 
 From this checkout, preview and optionally exercise a temporary profile:
 
@@ -125,22 +130,39 @@ The project template is not installed globally: copy `templates/AGENTS.md` into 
 
 ### Content selection
 
-The installer accepts `-ContentRoot`, `-HomeRoot`, and the ordinary `-WhatIf` and `-Confirm` options.
+The installer accepts `-ContentRoot`, `-HomeRoot`, `-Force`, `-Clear`, and the ordinary `-WhatIf` and `-Confirm` options.
 The selected content root must contain `agents/`, `skills/`, and an `instructions/` directory with `GLOBAL.md`, `OPINIONS.md`, and `VOICE.md`.
 Keep private content outside this public repository and review it separately.
 Any private composition is separate from this installer, which only links the selected root.
 
 ### Conflicts and failures
 
-Preflight checks required content and every intended link location before changing anything.
-Any occupied link location stops the script, including a regular file, directory, already-correct link, or broken link.
+Use `-Clear` to remove links at the installation locations without reinstalling.
+It preserves real files, directories, and link targets, removes the home alias last, and leaves empty profile directories in place.
+Missing links are ignored, so clearing an already-cleared profile is safe.
+The selected content root does not need to exist for this operation.
+`-Clear -WhatIf` previews removals, and `-Clear` cannot be combined with `-Force`.
+Linked or non-directory profile parents still stop preflight before changes.
+
+```powershell
+pwsh -NoProfile -File .\scripts\Install-AgentKit.ps1 -HomeRoot $testHome -Clear -WhatIf
+pwsh -NoProfile -File .\scripts\Install-AgentKit.ps1 -HomeRoot $testHome -Clear
+```
+
+During installation, preflight checks required content and every intended link location before changing anything.
+Without `-Force`, any occupied link location stops the script, including a regular file, directory, already-correct link, or broken link.
+With `-Force`, existing links at link locations are replaced: the installer unlinks each one and creates the new link.
+Symbolic links and junctions count as links, including broken ones; their targets are never changed.
+A regular file or directory at a link location still stops the script, with or without `-Force`.
 Linked or non-directory profile parents are also rejected rather than traversed.
-Existing items are never overwritten, moved, or automatically replaced.
+Existing files and directories are never overwritten, moved, or automatically replaced.
 
 `-WhatIf` runs preflight and previews the links without creating files or profile folders.
+`-Force -WhatIf` also lists which existing links would be replaced and where they point now.
 A declined confirmation or link-creation error stops the script with an error.
 Earlier links can remain after a later runtime failure because there is deliberately no rollback or automatic cleanup.
-Inspect and reconcile them manually before another run; rerunning does not skip existing links.
+With `-Force`, that can include a replaced link that was unlinked but not recreated.
+Inspect and reconcile them manually, or rerun with `-Force` to replace the links that were created.
 The installer does not silently fall back to copies or emit a successful completion status after an error.
 
 Windows symbolic-link creation may require Developer Mode or an approved elevated process.
@@ -150,9 +172,12 @@ Do not run concurrent profile changes during installation; preflight is not a fi
 ### Pending legacy cutover
 
 An existing setup may link the entire `.copilot/agents`, `.copilot/skills`, `.claude/agents`, or `.claude/skills` directory through `~/ai-setup`.
-The new installer **stops at those occupied link locations before any changes**.
+The new installer **stops at those occupied link locations before any changes** unless `-Force` is set.
 It does not follow them to create entries inside the legacy authoring source.
-It does not automatically unlink, move, or replace them.
+Without `-Force`, it does not unlink, move, or replace them.
+With `-Force`, it unlinks them and links the selected content root instead.
+Entries reachable only through the old links, such as private agents, then disappear from the profile, although their files remain.
+Run `-Force -WhatIf` first and review the links it would replace.
 
 Before any later live cutover, inventory the old entries, preserve private and independently installed components, and approve a separate migration plan.
 Do not drop private or independently installed entries when reconciling an existing setup.
@@ -175,8 +200,8 @@ Root-level `OPINIONS.md` and `VOICE.md` are not installed as automatically loade
 Description-only frontmatter does not provide universal task-conditional loading.
 Separating the files improves maintenance but does not, by itself, reduce context use.
 
-Chief uses the host's supported native project and isolated-session tools for workers.
-Ranger's workspace allocation is separate from worker execution; a leased checkout does not make a native app worker run there.
+Chief starts each worker in a Ranger slot: it adds the slot to the app as a project and creates a session that runs in it.
+Ranger allocates the checkout but does not run the worker.
 No external worker runner or automatic checkpoint hook is supplied.
 The session-ID skill uses the current host's session tools and reports unavailable data rather than inventing it.
 Teams extraction requires a separately configured, authorized WorkIQ connector; its renderer uses Python 3.10+ and the standard library.
@@ -186,16 +211,17 @@ Installing the files does not install their tool dependencies or grant connector
 ## Supervised local workflow
 
 Chief keeps Spec Kit as the requirements, design, and task authority while returning a review-ready candidate in a preserved local worktree.
+[Run an experiment with Chief](docs/run-an-experiment.md) walks through a complete session in the GitHub Copilot app.
 Select it through the host's agent selection mechanism and provide a bounded job brief:
 
 ```text
 Project: <configured project>
 Mode: implementation | experiment
-Eligible work: <approved spec paths and task IDs>
+Eligible work: <approved spec paths and task IDs, or the experiment question and candidates>
 Acceptance and non-goals: <observable behavior and boundaries>
 Local validation: <approved commands, prerequisites, and external side effects>
 Limits: <stopping conditions and agreed resource limits; identify enforceable caps>
-Checkpoint: <approved private path or persistent session-artifact convention>
+Job folder: <private folder outside every checkout for mementos and evidence>
 Deliverable: a review-ready worktree, with evidence and an honest continuation point
 ```
 
@@ -236,21 +262,6 @@ Use the tool README for installation, CLI/JSON examples, exit codes, and limitat
 Mementos and evidence need explicit, authorized private destinations outside source checkouts.
 Clerk does not schedule capture, discover other jobs, or apply instruction proposals.
 The `clerk` skill shows the handoff workflow without replacing Spec Kit task state.
-
-## Validate the installer
-
-```powershell
-pwsh -NoProfile -File .\tests\Install-AgentKit.Tests.ps1
-```
-
-The self-contained harness needs PowerShell 7 and no downloaded test packages.
-It uses short synthetic content roots and temporary homes.
-It never uses the real home as an installation destination.
-Coverage includes missing content, occupied locations, no-write previews, alias-first/root-level mapping calls, and caller-directory restoration.
-Real symbolic-link cases require filesystem permission and are explicitly skipped when it is unavailable.
-Those cases cover actual link paths, rerun rejection, broken links, and partial links remaining after a later failure.
-Cleanup unlinks test links without traversing their targets.
-Runtime discovery in Copilot or Claude remains a separate attended check; filesystem tests do not prove a harness loaded the content.
 
 ## Acknowledgements
 

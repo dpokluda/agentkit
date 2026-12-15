@@ -24,7 +24,7 @@ Its workflow components are Chief, which coordinates the work, Ranger, which mai
 - `tools/clerk/`: the `clerk` command (`clerk.ps1`) and the memento schema.
 - `tools/specify/`: scripts that install, check, and update the Specify CLI and this repository's Spec Kit files.
 - `scripts/Install-AgentKit.ps1`: links this content into Copilot and Claude profiles.
-- `tests/`: `Ranger.Tests` (xUnit), `Clerk.Tests.ps1`, and `Install-AgentKit.Tests.ps1`.
+- `tests/`: `Ranger.Tests` (xUnit) and `Clerk.Tests.ps1`.
 - `templates/AGENTS.md`: a starter for other repositories, not instructions for this one.
 - `.specify/` and `.github/skills/speckit-*`: Spec Kit files managed by the Specify CLI.
 
@@ -45,11 +45,10 @@ dotnet build .\tools\ranger\Ranger.csproj
 dotnet test .\tests\Ranger.Tests\Ranger.Tests.csproj
 ```
 
-Clerk and the installer need PowerShell 7 and installed Git:
+Clerk needs PowerShell 7 and installed Git:
 
 ```powershell
 pwsh -NoProfile -NonInteractive -File .\tests\Clerk.Tests.ps1
-pwsh -NoProfile -File .\tests\Install-AgentKit.Tests.ps1
 ```
 
 Clerk's launch-failure test starts a file that is not a valid executable.
@@ -83,5 +82,6 @@ The live agent profile may link to a different AgentKit checkout, so editing thi
 - [README](README.md)
 - [Constitution](.specify/memory/constitution.md)
 - [Agentic workflow design and roadmap](docs/agentic-workflow.md)
+- [Run an experiment with Chief](docs/run-an-experiment.md)
 - [Ranger README](tools/ranger/README.md) and [Clerk README](tools/clerk/README.md)
 - [Spec Kit helpers](tools/specify/README.md)

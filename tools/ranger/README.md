@@ -48,6 +48,16 @@ dotnet tool install AgentKit.Ranger --version 0.1.0 --add-source $packageRoot --
 Neither building nor packing installs the tool or changes an agent profile.
 No daemon, setup script, app database integration or automatic Chief worker is installed.
 
+### Install for Chief
+
+Chief and the `ranger` skill call `ranger` from PATH.
+`scripts\Install-AgentKit.ps1` sets this up when it installs into your home: it publishes this project to
+`tools\ranger\bin\publish` in the same checkout and adds that folder to the user PATH, next to `tools\clerk`.
+Every install publishes again, so rerunning the installer picks up the current source.
+It publishes to a folder rather than installing the .NET tool package, because a rebuild keeps version `0.1.0`,
+and a same-version tool install can reuse a stale cached package.
+A running `ranger` process locks its files, so let it finish before reinstalling.
+
 ## Commands
 
 All commands accept `--state-root <directory>` and `--json`.

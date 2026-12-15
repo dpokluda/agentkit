@@ -10,7 +10,7 @@ description: Maintain the workspaces with Ranger. Inspect worktree ownership and
 Make the current worktrees understandable before allocating another checkout.
 Use the `ranger` CLI for its own inventory and managed slots, and supported host tools for native session metadata.
 This skill is not a worker runner, a sandbox, or permission to create branches or remove work.
-Installing the skill does not install the .NET tool, its runtime, or Git.
+Installing the skill does not install Git or the .NET runtime; the AgentKit installer builds the `ranger` command and puts it on PATH.
 Use the [Ranger README](../../tools/ranger/README.md) for prerequisites, packaging, output fields, and error codes.
 If the executable is unavailable, report that limitation rather than installing it or pretending manager leases are available.
 
@@ -18,7 +18,8 @@ If the executable is unavailable, report that limitation rather than installing 
 
 Resolve the intended registered repository and inspect its current inventory before acquiring a slot.
 For an explicitly authorized registration, choose the clone, a separate pool root, and a job-appropriate capacity.
-The following PowerShell examples use illustrative paths and capacity, not defaults:
+The following PowerShell examples use illustrative paths and capacity.
+Chief asks for the name, root and capacity on a repository's first job, defaulting to `<root>\<name>` under `<drive>:\ranger` and 5 slots:
 
 ```powershell
 ranger repo add example --path 'C:\src\example' --pool-root 'C:\agent-worktrees\example' --max-slots 3 --json
@@ -62,10 +63,9 @@ Do not generate a new request ID to bypass an uncertain result or a full pool.
 Durable leases do not expire merely because a process ended or a timestamp is old.
 Stop and report refusal or needs-attention state rather than forcing a branch, evicting another slot, or resetting content.
 
-Allocation and execution are different operations.
-No external worker runner is supplied, and native child-session creation does not automatically use a manager-allocated checkout.
-Do not allocate a slot for a native worker that will actually run elsewhere.
-Use only a supported, authorized execution route and record its real working directory and session identity.
+Allocation and execution are different operations: Ranger allocates the checkout, and the host runs the worker in it.
+In the Copilot app, Chief adds the slot path as a project and starts a branch-workspace session there, as its profile describes.
+Do not allocate a slot for a worker that will actually run elsewhere, and confirm the worker's real path before it writes.
 Keep one active writer per checkout.
 
 ## Handoff and retain

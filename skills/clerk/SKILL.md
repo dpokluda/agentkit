@@ -97,16 +97,16 @@ When a worker is still running, capture that fact and avoid instructing another 
 
 ## Use the clerk command
 
-Run `$agentKitRoot\tools\clerk\clerk.ps1` from the stable AgentKit source checkout in PowerShell 7, not relative to an assumed worker path.
+Run the `clerk` command from PATH in PowerShell 7; the AgentKit installer adds `tools\clerk` from the stable AgentKit checkout.
+If `clerk` does not resolve, report it rather than guessing a script path.
 Use private destinations under existing parents outside source checkouts; no destination, job or owner is inferred.
 Pass `-Json` and check both the exit code and the envelope's `ok` and `error.code`.
 
 ```powershell
-$clerk = "$agentKitRoot\tools\clerk\clerk.ps1"
-& $clerk verify -Worktree $worktree -Executable $approvedExecutable -ArgumentList $approvedArguments -Evidence $newEvidenceDirectory -Json
-& $clerk save -Path $mementoPath -Draft $draftPath -Worktree $worktree -Json
-& $clerk status -Path $mementoPath -Job $jobId -Json
-& $clerk show -Path $mementoPath -Json
+clerk verify -Worktree $worktree -Executable $approvedExecutable -ArgumentList $approvedArguments -Evidence $newEvidenceDirectory -Json
+clerk save -Path $mementoPath -Draft $draftPath -Worktree $worktree -Json
+clerk status -Path $mementoPath -Job $jobId -Json
+clerk show -Path $mementoPath -Json
 ```
 
 Keep the `revision` that `save` or `show` returns. To update, read the memento, reconcile it, and save with `-ExpectedRevision`.
